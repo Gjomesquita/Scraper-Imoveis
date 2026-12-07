@@ -326,6 +326,8 @@ Estatísticas sobre os 310 anúncios únicos [V]:
 
 ### 7.2 Esboço (a validar com Pydantic; dados marcados [V] vêm das fixtures)
 
+> **Nota (2026-12-07):** os `fields` deste esboço foram superados por D48 e D52; `search`, `pagination` e `expect` seguem D65 e D78 a D83.
+
 ```yaml
 source: olx-imoveis
 robots_policy: ignore                      # D17
