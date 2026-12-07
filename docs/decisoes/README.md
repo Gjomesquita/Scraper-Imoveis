@@ -57,3 +57,5 @@ As quatro que o plano de bootstrap exige antes do código, todas já decididas:
 | D54 | [Argumentos do CLI `scrape` na S4](0054-argumentos-do-cli-na-s4.md) | Decidido |
 | D55 | [O CLI do engine descobre a vertical por *entry point*](0055-descoberta-de-vertical-por-entry-point.md) | Decidido |
 | D56 | [`RunResult` ganha o desfecho (`outcome`) do S2](0056-desfecho-da-run.md) | Decidido |
+| D57 | [Na S4 o CLI só busca URLs `file://`](0057-arquivo-fetcher-antes-da-s5.md) | Decidido |
+| D58 | [O teste ponta a ponta do CLI ignora `coletado_em`](0058-coletado-em-fora-da-comparacao-e2e.md) | Decidido |
