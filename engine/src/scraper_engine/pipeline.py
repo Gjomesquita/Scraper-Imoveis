@@ -5,16 +5,27 @@ from __future__ import annotations
 import logging
 from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, datetime
+from functools import partial
 from types import MappingProxyType
 from typing import Any
+from urllib.parse import urlsplit
 
 from scraper_engine.errors import ExtractionError, NormalizationError, SpecError
-from scraper_engine.extract.rsc_json import extract_rsc_json
-from scraper_engine.fetch.base import Fetcher
+from scraper_engine.extract.rsc_json import RscExtraction, extract_rsc_json
+from scraper_engine.fetch.base import Fetcher, FetchResult
+from scraper_engine.fetch.classificacao import OK, Classificacao, Kind, classifica
+from scraper_engine.fetch.guard import (
+    DisjuntorAberto,
+    DominioEmPausa,
+    Guard,
+    OrcamentoEsgotado,
+    RobotsIndisponivel,
+    RobotsProibe,
+)
 from scraper_engine.normalize import NORMALIZERS, apply_chain, map_attributes
 from scraper_engine.paths import get_path
 from scraper_engine.postprocess import ContextoPos, Descartar, PosProcessador
-from scraper_engine.result import PageResult, RunResult
+from scraper_engine.result import PageResult, Pulado, RunResult, StopReason
 from scraper_engine.spec.models import SourceSpec
 from scraper_engine.spec.vertical import VerticalSpec, erros_do_item
 
@@ -43,6 +54,12 @@ def _nome(funcao: Any) -> str:
 class Pipeline:
     """Busca as URLs, extrai os itens brutos e os normaliza conforme a spec.
 
+    Com ``guard``, as URLs http(s) passam por ele (S5a); as demais (``file://``, ou todas
+    sem ``guard``) vão direto ao ``fetcher`` e só passam pela classificação de conteúdo
+    (D68). Toda página recebe um veredito (``PageResult.tipo``): array ausente é
+    ``payload_missing``; vazio sem total 0 ou razão de válidos abaixo de
+    ``expect.min_valid_ratio`` é ``layout_broken`` (neste caso os itens válidos ficam).
+
     Depois da normalização, cada item passa pelos ``posprocessadores`` em ordem; eles
     recebem o item ainda sem ``coletado_em`` e um ``ContextoPos`` (com ``params``). Um
     ``Descartar(motivo)`` tira o item e conta ``pos:<motivo>`` em
@@ -65,9 +82,12 @@ class Pipeline:
         posprocessadores: Sequence[PosProcessador] = (),
         vertical: VerticalSpec | None = None,
         params: Mapping[str, Any] | None = None,
+        guard: Guard | None = None,
     ) -> None:
         self.spec = spec
         self.fetcher = fetcher
+        #: Com ``guard``, URLs http(s) passam por ele; ``file://`` e as demais usam ``fetcher``.
+        self.guard = guard
         self.clock = clock
         self.posprocessadores: tuple[PosProcessador, ...] = tuple(posprocessadores)
         self.vertical = vertical
@@ -155,41 +175,149 @@ class Pipeline:
                 _soma(res.erros_schema, erro)
         return item
 
+    # ------------------------------------------------------------ veredito de conteúdo
+
+    def _avalia_conteudo(self, resp: FetchResult, caixa: dict[str, Any]) -> Classificacao:
+        """Extrai e julga a página (S2, seção 6; D65 ``expect``); guarda a extração em ``caixa``.
+
+        Array ausente vira ``payload_missing``; vazio sem total 0 declarado ou razão de
+        válidos abaixo de ``min_valid_ratio`` vira ``layout_broken`` (D66).
+        """
+        ext, exp = self.spec.extract, self.spec.expect
+        caixa.clear()
+        try:
+            e = extract_rsc_json(
+                resp.text, ext.items_key, ext.require, ext.total_key, ext.page_size_key
+            )
+        except ExtractionError as exc:
+            return Classificacao(Kind.PAYLOAD_MISSING, motivo=f"extração: {exc}")
+        caixa["extracao"] = e
+        if e.itens_brutos == 0:
+            if e.total == 0:
+                return OK
+            declarado = "sem total declarado" if e.total is None else f"total declarado {e.total}"
+            return Classificacao(Kind.LAYOUT_BROKEN, motivo=f"página vazia {declarado}")
+        razao = len(e.itens) / e.itens_brutos
+        if razao < exp.min_valid_ratio:
+            caixa["manter_itens"] = True
+            return Classificacao(
+                Kind.LAYOUT_BROKEN,
+                motivo=(
+                    f"{len(e.itens)} de {e.itens_brutos} itens válidos ({razao:.2f}), "
+                    f"abaixo de min_valid_ratio ({exp.min_valid_ratio:g})"
+                ),
+            )
+        return OK
+
+    def _registra_avisos(self, e: RscExtraction, res: RunResult, url: str) -> None:
+        minimo = self.spec.expect.min_items
+        if minimo is None or len(e.itens) >= minimo:
+            return
+        if e.total is not None and e.total < minimo:
+            return
+        _soma(res.avisos, "below_min")
+        log.warning(
+            "página com %d itens válidos, abaixo de min_items (%d): %s", len(e.itens), minimo, url
+        )
+
+    def _consome(
+        self, e: RscExtraction, res: RunResult, pagina: PageResult, url: str, coletado_em: str
+    ) -> None:
+        pagina.itens_brutos = e.itens_brutos
+        res.itens_brutos += e.itens_brutos
+        for motivo, n in e.descartados.items():
+            _soma(res.descartados_por_motivo, motivo, n)
+        if res.total_anunciado is None:
+            res.total_anunciado = e.total
+        if res.page_size is None:
+            res.page_size = e.page_size
+        processados = (self._processa(b, res, url, coletado_em) for b in e.itens)
+        novos = [item for item in processados if item is not None]
+        pagina.itens = len(novos)
+        res.itens.extend(novos)
+
+    # ------------------------------------------------------------ busca
+
+    def _usa_guard(self, url: str) -> bool:
+        return self.guard is not None and urlsplit(url).scheme.lower() in ("http", "https")
+
+    async def _busca_direta(
+        self, url: str, caixa: dict[str, Any]
+    ) -> tuple[FetchResult, Classificacao]:
+        """Sem ``Guard`` (``file://`` e fetchers injetados): só classificação de conteúdo (D68)."""
+        resp = await self.fetcher.fetch(url)
+        cl = classifica(resp, self.spec.fetch.guards, 0.0, transporte=False)
+        if cl.ok:
+            cl = self._avalia_conteudo(resp, caixa)
+        return resp, cl
+
+    def _para(
+        self, res: RunResult, motivo: StopReason, erro: str, pulado: Pulado | None = None
+    ) -> None:
+        res.stop_reason = motivo
+        res.erros.append(erro)
+        if pulado is not None and not res.paginas:
+            res.pulado = pulado
+        log.warning("run interrompida (%s): %s", motivo, erro)
+
     async def run(self, urls: str | Sequence[str]) -> RunResult:
-        """Processa as URLs em ordem. Falha de página vira erro explícito no resultado."""
+        """Processa as URLs em ordem. Falha de página vira erro explícito no resultado.
+
+        Uma página com falha não impede as seguintes; a run para (``stop_reason``) quando o
+        disjuntor ou o orçamento não deixam buscar, quando o domínio pede pausa longa e
+        quando o robots.txt está indisponível em ``strict`` (D66, D67, D71).
+        """
         lista = [urls] if isinstance(urls, str) else list(urls)
         res = RunResult()
-        ext = self.spec.extract
         coletado_em = _iso_utc(self.clock())
+        guard = self.guard
+        if guard is not None:
+            guard.iniciar_run()
+            if self.spec.robots_policy == "ignore" and any(self._usa_guard(u) for u in lista):
+                log.info("robots_policy ignore: o robots.txt não é buscado nem respeitado (M14)")
         for url in lista:
-            resp = await self.fetcher.fetch(url)
-            pagina = PageResult(url=url, status=resp.status)
+            caixa: dict[str, Any] = {}
+            parada: StopReason | None = None
+            if guard is not None and self._usa_guard(url):
+                try:
+                    busca = await guard.buscar(url, partial(self._avalia_conteudo, caixa=caixa))
+                except DisjuntorAberto as exc:
+                    self._para(res, "breaker", f"{url}: {exc}", "skipped_breaker")
+                    break
+                except OrcamentoEsgotado as exc:
+                    pulado: Pulado | None = "skipped_budget" if exc.motivo == "hora" else None
+                    self._para(res, "budget", f"{url}: {exc}", pulado)
+                    break
+                except (DominioEmPausa, RobotsIndisponivel) as exc:
+                    self._para(res, "error", f"{url}: {exc}")
+                    break
+                except RobotsProibe as exc:
+                    res.paginas.append(PageResult(url=url, status=None, erro=str(exc)))
+                    res.erros.append(f"{url}: {exc}")
+                    log.warning("%s", exc)
+                    continue
+                resp, cl, parada = busca.resp, busca.classificacao, busca.parada
+            else:
+                resp, cl = await self._busca_direta(url, caixa)
+            pagina = PageResult(
+                url=url, status=resp.status if resp is not None else None, tipo=cl.kind.value
+            )
             res.paginas.append(pagina)
-            if resp.status != 200:
-                pagina.erro = f"HTTP {resp.status}"
+            extracao: RscExtraction | None = caixa.get("extracao")
+            if extracao is not None:
+                self._registra_avisos(extracao, res, url)
+            if extracao is not None and (cl.ok or caixa.get("manter_itens")):
+                self._consome(extracao, res, pagina, url, coletado_em)
+            if not cl.ok:
+                pagina.erro = cl.motivo or cl.kind.value
                 res.erros.append(f"{url}: {pagina.erro}")
-                log.warning("página com status %s: %s", resp.status, url)
-                continue
-            try:
-                e = extract_rsc_json(
-                    resp.text, ext.items_key, ext.require, ext.total_key, ext.page_size_key
-                )
-            except ExtractionError as exc:
-                pagina.erro = f"extração: {exc}"
-                res.erros.append(f"{url}: {pagina.erro}")
-                log.warning("falha de extração em %s: %s", url, exc)
-                continue
-            pagina.itens_brutos = e.itens_brutos
-            res.itens_brutos += e.itens_brutos
-            for motivo, n in e.descartados.items():
-                _soma(res.descartados_por_motivo, motivo, n)
-            if res.total_anunciado is None:
-                res.total_anunciado = e.total
-            if res.page_size is None:
-                res.page_size = e.page_size
-            processados = (self._processa(b, res, url, coletado_em) for b in e.itens)
-            novos = [item for item in processados if item is not None]
-            pagina.itens = len(novos)
-            res.itens.extend(novos)
-            log.info("página ok: %s (%d itens)", url, len(novos))
+                log.warning("página com falha (%s): %s: %s", cl.kind.value, url, pagina.erro)
+            else:
+                log.info("página ok: %s (%d itens)", url, pagina.itens)
+            if parada is not None:
+                res.stop_reason = parada
+                break
+        if guard is not None:
+            res.requisicoes = list(guard.requisicoes)
+            res.disjuntor, res.espacamento, res.orcamento = guard.instantaneo()
         return res

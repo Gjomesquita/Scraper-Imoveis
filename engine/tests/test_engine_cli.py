@@ -168,11 +168,16 @@ def test_subprocesso_bruto_dispensa_a_vertical(tmp_path: Path) -> None:
     assert s.stats["bruto"] is True
 
 
-@pytest.mark.parametrize("url", ["https://livraria.example/livros", "http://x.example/"])
-def test_subprocesso_url_http_sai_2_e_nao_busca(tmp_path: Path, url: str) -> None:
+@pytest.mark.parametrize("url", ["https://outra.example/livros", "http://x.example/"])
+def test_subprocesso_url_http_fora_dos_hosts_da_spec_sai_2_e_nao_busca(
+    tmp_path: Path, url: str
+) -> None:
+    """S5a: http(s) é aceito só no host da spec (aqui o da `base_url`); fora dele é erro
+    de uso, antes de qualquer requisição."""
     s = _cli(tmp_path, "--spec", str(SPEC), "--url", P1, "--url", url)
     assert (s.codigo, s.itens) == (2, [])
-    assert any("S5" in m for m in s.erros_log)
+    assert any("fora dos hosts da spec" in m for m in s.erros_log)
+    assert not any(r.get("tipo") == "estatisticas" for r in s.stderr)
 
 
 def test_subprocesso_params_pelo_stdin(tmp_path: Path) -> None:
@@ -230,6 +235,8 @@ def test_codigo_por_outcome_segue_d53() -> None:
         "ok_empty_filtered": 0,
         "partial": 1,
         "failed": 2,
+        "skipped_breaker": 2,  # D66
+        "skipped_budget": 2,  # D66
     }
 
 

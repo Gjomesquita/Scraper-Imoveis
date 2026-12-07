@@ -62,7 +62,8 @@ def test_cli_filtro_de_cidade_via_params() -> None:
     assert all(i["cidade"] == "São Paulo" for i in itens)
 
 
-def test_cli_recusa_http_antes_da_s5() -> None:
+def test_cli_recusa_http_fora_do_host_da_spec() -> None:
+    """S5a: http(s) só no host da `base_url` da spec; fora dele é erro de uso, sem requisição."""
     proc = scrape("--url", "https://fixture.invalid/pagina")
     assert proc.returncode == 2
     assert proc.stdout == b""

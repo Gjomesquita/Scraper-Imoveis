@@ -8,15 +8,38 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Protocol
 
+from scraper_engine.errors import EngineError
+
+
+class ErroDeRede(EngineError):
+    """O cliente HTTP não obteve resposta (tempo esgotado, DNS, conexão, TLS).
+
+    Todo ``Fetcher`` de rede converte as exceções do seu cliente nesta (S2, seção 3).
+    """
+
 
 @dataclass(frozen=True)
 class FetchResult:
-    """Resposta de uma busca: URL pedida, status HTTP, corpo em bytes e cabeçalhos."""
+    """Resposta de uma busca: URL pedida, status HTTP, corpo em bytes e cabeçalhos.
+
+    ``url_final`` é a URL depois dos redirecionamentos (nula se o fetcher não informa);
+    ``duracao_s`` é o tempo da resposta medido pelo cliente (nulo se não informado).
+    """
 
     url: str
     status: int
     body: bytes
     headers: Mapping[str, str] = field(default_factory=dict)
+    url_final: str | None = None
+    duracao_s: float | None = None
+
+    def cabecalho(self, nome: str) -> str | None:
+        """Valor do cabeçalho ``nome`` sem diferenciar maiúsculas (nulo se ausente)."""
+        alvo = nome.lower()
+        for chave, valor in self.headers.items():
+            if chave.lower() == alvo:
+                return valor
+        return None
 
     @property
     def text(self) -> str:

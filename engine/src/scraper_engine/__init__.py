@@ -7,10 +7,19 @@ from scraper_engine.errors import (
     SpecError,
     VerticalError,
 )
-from scraper_engine.fetch import ArquivoFetcher, FakeFetcher, Fetcher, FetchResult
+from scraper_engine.fetch import (
+    ArquivoFetcher,
+    CurlCffiFetcher,
+    FakeFetcher,
+    Fetcher,
+    FetchResult,
+    Guard,
+    Kind,
+    MemoriaHealthStore,
+)
 from scraper_engine.pipeline import Pipeline
 from scraper_engine.postprocess import ContextoPos, Descartar, PosProcessador
-from scraper_engine.result import Outcome, PageResult, RunResult
+from scraper_engine.result import Outcome, PageResult, Requisicao, RunResult, StopReason
 from scraper_engine.spec import (
     SourceSpec,
     VerticalSpec,
@@ -26,6 +35,12 @@ __version__ = "0.1.0"
 __all__ = [
     "GRUPO_VERTICAIS",
     "ArquivoFetcher",
+    "CurlCffiFetcher",
+    "Guard",
+    "Kind",
+    "MemoriaHealthStore",
+    "Requisicao",
+    "StopReason",
     "Outcome",
     "VerticalError",
     "VerticalRegistrada",
