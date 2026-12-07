@@ -1,5 +1,7 @@
 # Registro de decisões — Motor de scraping agnóstico + busca de imóveis
 
+> **Notas (2026-12-07):** a D16 ("desenho a detalhar") foi fechada pela D35; a pendência de saúde da fonte citada na D36 foi resolvida pela D37.
+
 > **Continuação:** decisões a partir da D42 ficam em `docs/decisoes/` (um arquivo por decisão, índice no `README.md` daquela pasta).
 
 Arquivo vivo: cada decisão entra com data e status. Última atualização: 2026-12-04.

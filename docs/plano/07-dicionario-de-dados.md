@@ -105,7 +105,7 @@ Uma execução (busca mais gravação) de um monitoramento.
 | `id` | INTEGER, chave primária | Identificador. A ordem dos ids é usada para saber "depois de qual verificação" |
 | `monitoramento_id` | INTEGER, obrigatória | Monitoramento dono. Apagar o monitoramento apaga as verificações |
 | `origem` | TEXT, obrigatória, padrão `agendada` | `agendada` (pelo agendador) ou `manual` (o usuário clicou) |
-| `status` | TEXT, obrigatória | `ok`: todas as páginas previstas foram buscadas, sem bloqueio. `parcial`: parou antes (limite de páginas ou erro numa página). `falha`: nada utilizável. `pulada`: nem tentou (disjuntor aberto ou orçamento esgotado). Só `ok` conta para o "sumiço" |
+| `status` | TEXT, obrigatória | `ok`: todas as páginas previstas foram buscadas, sem bloqueio. `parcial`: parou antes (limite de páginas ou erro numa página). `falha`: nada utilizável. `pulada`: nem tentou (disjuntor aberto ou orçamento esgotado). Só `ok` conta para o "sumiço". *Nota 2026-12-07 (D67): se parar por `max_pages` é `parcial` será decidido na S6; o motor só informa `stop_reason`* |
 | `baseline` | INTEGER 0/1, obrigatória, padrão 0 | 1 nas execuções até a primeira `ok` do monitoramento. Elas povoam a base sem gerar novidade (evita 50 notificações na primeira execução, C3) |
 | `iniciada_em` | TEXT, obrigatória | Início da execução |
 | `finalizada_em` | TEXT | Fim. `NULL` enquanto a execução roda ou se o processo caiu |
@@ -257,6 +257,8 @@ Catálogo de assuntos (hoje só `imoveis`). É um espelho do arquivo de schema d
 | `criado_em`, `atualizado_em` | TEXT, obrigatórias | Datas em UTC |
 
 ### 4.11 `dominio`
+
+> **Nota (2026-12-07):** o disjuntor é **por fonte** (S2-4, D35, tabela `fonte_saude`); só o espaçamento é por domínio.
 
 Um site (host). O espaçamento entre requisições e o disjuntor de requisição são **por domínio**, e várias fontes podem dividir um (por exemplo, dois portais do mesmo grupo). Esta tabela absorve o `domain_pacing` do S2.
 

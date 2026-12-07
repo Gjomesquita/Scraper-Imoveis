@@ -4,7 +4,11 @@ version = "0.1.0"
 description = "Motor de scraping genérico dirigido por specs (não conhece plataforma nem verticais)."
 requires-python = ">=3.11"
 license = "Apache-2.0"
-dependencies = ["pydantic>=2.14,<3", "pyyaml>=6"]
+dependencies = [
+    "curl-cffi==0.17.0",
+    "pydantic>=2.14,<3",
+    "pyyaml>=6",
+]
 
 [project.scripts]
 scraper-engine = "scraper_engine.cli:executar"

@@ -14,8 +14,9 @@ Uso na S4 (D54)::
 - A vertical vem do entry point com o nome do ``vertical:`` da spec (D55, ``verticais``);
   ``--bruto`` pula a vertical (sem pós-processadores nem schema).
 
-Códigos de saída (D53): 0 ``ok``/``ok_empty_verified``; 1 ``partial``; 2 ``failed``, spec
-inválida, vertical não instalada, URL não suportada ou outro erro de uso.
+Códigos de saída (D53, D59): 0 ``ok``/``ok_empty_verified``/``ok_empty_filtered``;
+1 ``partial``; 2 ``failed``, spec inválida, vertical não instalada, URL não suportada
+ou outro erro de uso.
 """
 
 from __future__ import annotations

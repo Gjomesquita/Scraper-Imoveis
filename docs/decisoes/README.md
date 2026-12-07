@@ -65,3 +65,12 @@ As quatro que o plano de bootstrap exige antes do código, todas já decididas:
 | D62 | [O comando é `scraper-engine scrape`](0062-nome-do-comando.md) | Decidido |
 | D63 | [Estatísticas do CLI em português, com os nomes do `RunResult`](0063-estatisticas-em-portugues.md) | Decidido |
 | D64 | [Horário dos logs em UTC com `Z`](0064-logs-em-utc.md) | Decidido |
+| D65 | [Blocos `fetch` e `expect` da spec (S5a)](0065-blocos-fetch-e-expect-da-spec.md) | Decidido |
+| D66 | [Desfechos com orçamento, disjuntor e regra dos 50%](0066-desfechos-da-s5a.md) | Decidido |
+| D67 | [O engine informa `stop_reason`; a plataforma decide o status da verificação](0067-stop-reason-no-engine.md) | Decidido |
+| D68 | [`file://` fica fora do espaçamento, disjuntor, orçamento e robots](0068-file-fora-do-guard.md) | Decidido |
+| D69 | [Nomes das estatísticas de fetch seguem o DDL](0069-nomes-das-estatisticas-de-fetch.md) | Decidido |
+| D70 | [Estado de saúde em memória por processo na S5a](0070-estado-em-memoria-no-cli.md) | Decidido |
+| D71 | [Falha ao ler o robots.txt em `strict`](0071-falha-do-robots-txt.md) | Decidido |
+| D72 | [Opção `--log-level`; `--max-pages` e `--debug-html` na S5b](0072-opcoes-de-log-e-debug.md) | Decidido |
+| D73 | [Fatia S5 dividida em S5a e S5b](0073-s5-dividida-em-s5a-e-s5b.md) | Decidido |
