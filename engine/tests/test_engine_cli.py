@@ -224,7 +224,47 @@ def _main(*args: str, entrada: str = "") -> tuple[int, bytes, list[dict[str, Any
 
 
 def test_codigo_por_outcome_segue_d53() -> None:
-    assert CODIGO_POR_OUTCOME == {"ok": 0, "ok_empty_verified": 0, "partial": 1, "failed": 2}
+    assert CODIGO_POR_OUTCOME == {
+        "ok": 0,
+        "ok_empty_verified": 0,
+        "ok_empty_filtered": 0,
+        "partial": 1,
+        "failed": 2,
+    }
+
+
+def test_em_processo_filtro_que_zera_a_saida_sai_0() -> None:
+    """D59: tudo descartado por filtro da vertical, sem erro, é zero legítimo."""
+    codigo, out, err = _main(
+        "--spec", str(SPEC), "--url", P1, "--params", '{"autor": "Ninguém Escreveu"}'
+    )
+    assert (codigo, out) == (0, b"")
+    assert err[-1]["outcome"] == "ok_empty_filtered"
+
+
+def test_em_processo_params_de_arquivo(tmp_path: Path) -> None:
+    """D61: `--params @arquivo.json`."""
+    arquivo = tmp_path / "params.json"
+    arquivo.write_text('{"autor": "Douglas Adams"}', encoding="utf-8")
+    codigo, out, _ = _main("--spec", str(SPEC), "--url", P1, "--params", f"@{arquivo}")
+    assert codigo == 0
+    assert [json.loads(x)["id"] for x in out.decode("utf-8").splitlines()] == ["101"]
+
+
+def test_em_processo_params_de_arquivo_ausente_sai_2(tmp_path: Path) -> None:
+    codigo, out, err = _main(
+        "--spec", str(SPEC), "--url", P1, "--params", f"@{tmp_path / 'nao_existe.json'}"
+    )
+    assert (codigo, out) == (2, b"")
+    assert any("não foi possível ler" in r["mensagem"] for r in err)
+
+
+def test_logs_tem_ts_em_utc_com_z() -> None:
+    """D64: `ts` dos logs em UTC com Z."""
+    _, _, err = _main("--spec", str(SPEC), "--url", P1)
+    logs = [r for r in err if "ts" in r]
+    assert logs
+    assert all(re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z", r["ts"]) for r in logs)
 
 
 def test_em_processo_ok_com_params_inline() -> None:

@@ -3,13 +3,14 @@
 Uso na S4 (D54)::
 
     scraper-engine scrape --spec fonte.yaml --url file:///.../p1.html [--url ...]
-                          [--params '{"chave": "valor"}' | --params -] [--bruto]
+                          [--params '{"chave": "valor"} | @arquivo.json | -'] [--bruto]
 
 - stdout: só JSONL (UTF-8, ``\\n``), um item por linha (``output.dumps_line``).
 - stderr: só JSON, uma linha por registro: os logs (``JsonFormatter``) e, ao fim de uma
   run, uma linha ``{"tipo": "estatisticas", ...}`` (ver ``estatisticas``).
 - ``--url`` só aceita ``file://`` (D57); ``http(s)`` é erro de uso.
-- ``--params`` (objeto JSON, ou ``-`` para ler do stdin) vai só para os pós-processadores.
+- ``--params`` (objeto JSON, ``@arquivo.json`` ou ``-`` para o stdin) vai só para os
+  pós-processadores.
 - A vertical vem do entry point com o nome do ``vertical:`` da spec (D55, ``verticais``);
   ``--bruto`` pula a vertical (sem pós-processadores nem schema).
 
@@ -26,6 +27,7 @@ import logging
 import sys
 from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import IO, Any, NoReturn
 
 from scraper_engine.errors import SpecError, VerticalError
@@ -49,6 +51,7 @@ SAIDA_FALHA = 2
 CODIGO_POR_OUTCOME: Mapping[Outcome, int] = {
     "ok": SAIDA_OK,
     "ok_empty_verified": SAIDA_OK,
+    "ok_empty_filtered": SAIDA_OK,
     "partial": SAIDA_PARCIAL,
     "failed": SAIDA_FALHA,
 }
@@ -86,7 +89,7 @@ def _parser() -> argparse.ArgumentParser:
     scrape.add_argument(
         "--params",
         default=None,
-        help="objeto JSON para os pós-processadores da vertical, ou '-' para ler do stdin",
+        help="objeto JSON para os pós-processadores da vertical, @arquivo.json ou '-' (stdin)",
     )
     scrape.add_argument(
         "--bruto",
@@ -99,7 +102,16 @@ def _parser() -> argparse.ArgumentParser:
 def _le_params(valor: str | None, stdin: IO[str]) -> dict[str, Any]:
     if valor is None:
         return {}
-    texto = stdin.read() if valor == "-" else valor
+    if valor == "-":
+        texto = stdin.read()
+    elif valor.startswith("@"):
+        # D61: `@arquivo.json` lê o objeto de um arquivo.
+        try:
+            texto = Path(valor[1:]).read_text(encoding="utf-8")
+        except OSError as exc:
+            raise _ErroDeUso(f"--params: não foi possível ler {valor[1:]!r}: {exc}") from exc
+    else:
+        texto = valor
     try:
         params = json.loads(texto)
     except json.JSONDecodeError as exc:

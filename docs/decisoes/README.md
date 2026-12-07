@@ -59,3 +59,9 @@ As quatro que o plano de bootstrap exige antes do código, todas já decididas:
 | D56 | [`RunResult` ganha o desfecho (`outcome`) do S2](0056-desfecho-da-run.md) | Decidido |
 | D57 | [Na S4 o CLI só busca URLs `file://`](0057-arquivo-fetcher-antes-da-s5.md) | Decidido |
 | D58 | [O teste ponta a ponta do CLI ignora `coletado_em`](0058-coletado-em-fora-da-comparacao-e2e.md) | Decidido |
+| D59 | [Zero itens por filtro da vertical é zero legítimo](0059-zero-por-filtro-e-legitimo.md) | Decidido |
+| D60 | [Erro inesperado de pós-processador conta como `partial`](0060-erro-de-posprocessador-e-parcial.md) | Decidido |
+| D61 | [`--params` aceita `@arquivo.json`](0061-params-de-arquivo.md) | Decidido |
+| D62 | [O comando é `scraper-engine scrape`](0062-nome-do-comando.md) | Decidido |
+| D63 | [Estatísticas do CLI em português, com os nomes do `RunResult`](0063-estatisticas-em-portugues.md) | Decidido |
+| D64 | [Horário dos logs em UTC com `Z`](0064-logs-em-utc.md) | Decidido |

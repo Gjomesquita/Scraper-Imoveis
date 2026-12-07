@@ -5,8 +5,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
-#: Desfecho de uma run (D56). Os ``skipped_*`` do S2 entram na S5, com disjuntor e orçamento.
-Outcome = Literal["ok", "ok_empty_verified", "partial", "failed"]
+#: Desfecho de uma run (D56, D59). Os ``skipped_*`` do S2 entram na S5, com disjuntor e orçamento.
+Outcome = Literal["ok", "ok_empty_verified", "ok_empty_filtered", "partial", "failed"]
 
 
 @dataclass
@@ -57,10 +57,21 @@ class RunResult:
         - ``ok``: há itens e nenhum erro;
         - ``partial``: há itens, mas houve erro (página ou pós-processador, ver ``erros``);
         - ``ok_empty_verified``: zero itens, nenhum erro e ``total_anunciado == 0``;
+        - ``ok_empty_filtered``: zero itens, nenhum erro, e os itens extraídos foram todos
+          descartados por pós-processadores com ``Descartar`` (filtro da vertical, D59);
         - ``failed``: zero itens e houve erro, ou zero itens sem total 0 declarado (S2-5).
         """
         if self.itens:
             return "partial" if self.erros else "ok"
-        if not self.erros and self.total_anunciado == 0:
+        if self.erros:
+            return "failed"
+        if self.total_anunciado == 0:
             return "ok_empty_verified"
+        if self.descartados_pos > 0:
+            return "ok_empty_filtered"
         return "failed"
+
+    @property
+    def descartados_pos(self) -> int:
+        """Itens descartados de propósito por pós-processadores (``pos:<motivo>``)."""
+        return sum(n for k, n in self.descartados_por_motivo.items() if k.startswith("pos:"))
