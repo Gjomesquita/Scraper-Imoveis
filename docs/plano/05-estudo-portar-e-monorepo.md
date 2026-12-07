@@ -1,5 +1,7 @@
 # Estudo S4 — o que portar do Busca-rodas e como organizar o monorepo
 
+> **Nota (2026-12-07):** partes deste estudo foram superadas: códigos de saída do CLI (D53), argumentos do CLI na S4 (D54), descoberta de vertical (D55), golden "byte a byte" da fatia 2 (D46), finalidade da fatia 3 por `listingCategoryId` e não por prefixo de `tipo_imovel` (D32), nome da distribuição da vertical `scraper-imoveis` (D42), dependências do engine (D47). Ver `docs/decisoes/`.
+
 Data: 2026-12-04. Escopo: planejamento antes do bootstrap do repositório `Scraper-Imoveis`. Nada foi clonado, publicado ou enviado; nenhuma requisição foi feita à OLX ou a outro site alvo de scraping. Pesquisa web só em documentação, licenças e registros de pacotes (acessos em 2026-12-04, listados em "Fontes").
 
 Convenção: **[V]** verificado (li o código, a página ou o registro citado); **[NV]** não verificado (lembrança, inferência ou item que depende de teste); **[DECISÃO]** precisa de confirmação do usuário.

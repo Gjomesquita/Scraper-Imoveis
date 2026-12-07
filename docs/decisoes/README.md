@@ -53,3 +53,7 @@ As quatro que o plano de bootstrap exige antes do código, todas já decididas:
 | D50 | [Comparação de cidade e bairro no pós-processador da vertical](0050-filtro-de-localizacao-na-vertical.md) | Decidido |
 | D51 | [Formato do item final da vertical de imóveis](0051-formato-do-item-da-vertical.md) | Decidido |
 | D52 | [Os nomes do item da vertical seguem o dicionário de dados](0052-nomes-do-item-seguem-o-dicionario.md) | Decidido |
+| D53 | [Códigos de saída do CLI seguem o S2 (D35)](0053-codigos-de-saida-do-cli.md) | Decidido |
+| D54 | [Argumentos do CLI `scrape` na S4](0054-argumentos-do-cli-na-s4.md) | Decidido |
+| D55 | [O CLI do engine descobre a vertical por *entry point*](0055-descoberta-de-vertical-por-entry-point.md) | Decidido |
+| D56 | [`RunResult` ganha o desfecho (`outcome`) do S2](0056-desfecho-da-run.md) | Decidido |
