@@ -1,0 +1,45 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.egg-info/
+dist/
+build/
+
+# Node
+node_modules/
+web/dist/
+
+# Ambiente e segredos
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Banco local e dados de execução
+*.db
+*.db-journal
+*.sqlite
+*.sqlite3
+data/
+out/
+
+# Fixtures: o HTML bruto capturado NÃO vai para o repositório (D41); só a versão reduzida e anonimizada
+**/fixtures/raw/
+
+# Editor e sistema
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+
+# Dados brutos das PoCs (conteúdo de terceiros, D41): ficam só na máquina de quem capturou
+docs/plano/poc*/fixtures/
+docs/plano/poc*/out/
+docs/plano/s1/
+docs/plano/ddl-v2/gerar_ddl.py
+docs/plano/ddl-v2/old_0001.sql

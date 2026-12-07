@@ -1,0 +1,39 @@
+# Decisões
+
+## Protocolo
+
+1. **Toda decisão que muda o rumo do projeto é registrada**, com número, data, estado (`Proposto`, `Decidido`, `Substituído`) e o motivo.
+2. **O histórico até o bootstrap** (D1 a D41) está em [`../plano/00-decisoes.md`](../plano/00-decisoes.md), junto com a evidência das PoCs e os estudos S1 a S4. É um registro histórico: não se reescreve, só se acrescenta.
+3. **Decisões novas** vão para um arquivo próprio nesta pasta, `NNNN-titulo-curto.md` (numeração a partir de `0042`, para seguir a sequência D42, D43...), no formato:
+
+   ```markdown
+   # D42: título
+
+   - Data: AAAA-MM-DD
+   - Estado: Proposto | Decidido | Substituído por D<n>
+
+   ## Contexto
+   ## Decisão
+   ## Consequências
+   ```
+
+4. **Uma decisão substituída não é apagada:** o estado muda para `Substituído por D<n>` e a nova cita a antiga.
+5. **Quem decide** é o autor do projeto. Estudos e propostas (por pessoa ou por agente) entram como `Proposto` até a aprovação.
+6. **O PRD** ([`../plano/prd.md`](../plano/prd.md)) resume o estado atual; se divergir do registro, o registro vale.
+
+## Decisões da fatia S0
+
+As quatro que o plano de bootstrap exige antes do código, todas já decididas:
+
+| Tema | Decisão | Onde |
+| --- | --- | --- |
+| Licença | Apache-2.0 (D25) | [`LICENSE`](../../LICENSE), [`NOTICE`](../../NOTICE) |
+| Nomes dos pacotes Python | `scraper_engine`, `scraper_platform`, `scraper_imoveis` (D31) | registro, D31 |
+| Política de fixtures | payload reduzido e anonimizado (D26, regra completa na D41) | [`../plano/08-proposta-anonimizacao-fixtures.md`](../plano/08-proposta-anonimizacao-fixtures.md) |
+| Protocolo de `docs/` | este arquivo | |
+
+## Pendências conhecidas (do registro)
+
+- Interface: PWA mantida (D22); PWA apenas ou app nativo segue em aberto.
+- Rodada autorizada de requisições à OLX (terrenos, comércio, cidade, latência).
+- Repetir a verificação de conectividade no servidor final (D10).

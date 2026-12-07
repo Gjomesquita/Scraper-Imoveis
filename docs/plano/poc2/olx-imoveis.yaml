@@ -1,0 +1,54 @@
+# Spec da fonte OLX Imóveis (PoC-2). Protótipo do formato declarativo (D14).
+# Comentários servem de contexto para quem (ou qual agente) for ajustar a spec.
+source: olx-imoveis
+name: OLX Imóveis
+base_url: https://www.olx.com.br/imoveis   # D37: a plataforma deriva o domínio (espaçamento e disjuntor) daqui
+vertical: imoveis                          # o schema da vertical (campos, tipos, enums) é o arquivo da vertical, não desta spec
+robots_policy: ignore          # D17: decisão consciente do usuário, uso local
+last_verified: 2026-12-03
+
+extract:
+  type: rsc_json               # payload do Next.js em self.__next_f.push([1,"..."])
+  items_key: ads               # array "ads":[...] dentro do payload
+  # A OLX intercala slots de publicidade (só têm advertisingId). Descartar.
+  require: [listId]
+
+fields:
+  id:          { path: listId, parse: [str] }
+  link:        { path: url }
+  titulo:      { path: subject }
+  preco:       { path: priceValue, parse: [money_br] }      # valor bruto; poc2.py separa em preco_venda ou preco_aluguel pela finalidade (D19, D32)
+  imagem:      { path: "images.0.original" }
+  localizacao: { path: location }
+  cidade:      { path: locationDetails.municipality }
+  bairro:      { path: locationDetails.neighbourhood }
+  uf:          { path: locationDetails.uf }
+  anunciado_em: { path: date, parse: [epoch_to_iso] }
+  profissional: { path: professionalAd }
+  # D32: finalidade vem do campo estruturado listingCategoryId (1001 = venda, 1002 = aluguel).
+  categoria_id: { path: listingCategoryId, parse: [str] }
+
+# Lista "properties": [{name, value, label}] vira atributos tipados.
+# Mapeamento nome-da-OLX -> campo da vertical (substitui fallbacks fixos no código).
+attributes:
+  from: properties
+  name_key: name
+  value_key: value
+  map:
+    condominio:       { field: condominio,   parse: [money_br] }
+    iptu:             { field: iptu,         parse: [money_br] }
+    size:             { field: area_m2,      parse: [area_m2] }
+    rooms:            { field: quartos,      parse: [int_first] }
+    bathrooms:        { field: banheiros,    parse: [int_first] }
+    garage_spaces:    { field: vagas,        parse: [int_first] }
+    # D37: tipo do imovel vira enum fechado da vertical (apartamento, casa, terreno, comercial, outro).
+    # O texto da OLX ("Venda - apartamento padrao") fica em tipo_imovel_bruto.
+    real_estate_type:
+      field: tipo_imovel
+      raw_field: tipo_imovel_bruto
+      enum:
+        apartamento: [apartamento, kitchenette, loft, studio, cobertura, flat]
+        casa: [casa, sobrado]
+        terreno: [terreno, lote]
+        comercial: [comercial, loja, sala, galp, ponto]
+      enum_default: outro

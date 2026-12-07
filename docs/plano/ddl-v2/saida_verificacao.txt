@@ -1,0 +1,170 @@
+python 3.11.15, sqlite 3.53.1; itens: A=50 D=50 venda_casas=50
+
+=== 1. DDL: aplica 0001 e inspeciona ===
+  tabelas: anuncio, dominio, evento, fonte, fonte_saude, marca_anuncio, monitoramento, monitoramento_fonte, oferta, presenca, push_assinatura, requisicao_log, schema_version, tipo_imovel, verificacao, vertical
+  indices: idx_anuncio_ultimo_visto, idx_evento_anuncio, idx_evento_nao_vistos, idx_evento_pendentes, idx_fonte_dominio, idx_fonte_vertical, idx_marca_anuncio, idx_marca_favoritos, idx_monitoramento_fonte_fonte, idx_oferta_corrente_local, idx_oferta_corrente_tipo, idx_oferta_corrente_total, idx_oferta_historico, idx_presenca_anuncio, idx_presenca_ultima, idx_requisicao_log_em, idx_requisicao_log_fonte, idx_verificacao_mon, ux_oferta_corrente
+  [OK]   16 tabelas criadas (16): 9 do S3 + vertical, dominio, fonte, fonte_saude, requisicao_log, monitoramento_fonte, tipo_imovel
+  [OK]   foreign_key_check vazio
+  [OK]   integrity_check ok
+  [OK]   journal_mode=WAL (em arquivo; memoria em :memory:)
+
+=== 1b. CHECKs e restricoes (D19/D18) ===
+  [OK]   preco_venda sem finalidade e rejeitado
+  [OK]   preco_aluguel com finalidade='venda' e rejeitado
+  [OK]   finalidade='ambas' nao existe mais (D32)
+  [OK]   preco negativo e rejeitado
+  [OK]   finalidade invalida e rejeitada
+  [OK]   oferta sem finalidade e sem preco e aceita (ex.: 'aluguel de quartos' da PoC-2)
+  [OK]   condominio 0 e diferente de ausente (NULL)
+  [OK]   total_mensal = aluguel + condominio(0) + iptu ausente(0); total_completo=0 (iptu ausente)
+  [OK]   indice unico parcial: no maximo uma oferta corrente por anuncio
+  [OK]   venda: total_mensal e total_completo sao NULL (D19)
+  [OK]   UNIQUE(fonte_id, codigo_na_fonte) impede anuncio duplicado
+  [OK]   parametros_json precisa ser um objeto JSON valido
+
+=== 2. Cenario principal: dados reais (A = 50 anuncios de aluguel, D = pagina 2) ===
+  D tem 2 ids em comum com A; usando 10 novos de D
+  [OK]   V1 de M1 e baseline: 0 novidades
+  [OK]   50 presencas
+  [OK]   nenhum evento na baseline
+  [OK]   coluna gerada total_mensal_cent == total_mensal da PoC-2 nos 50 itens (divergentes=0)
+  [OK]   anuncio 'venda ou aluguel' do titulo: payload so tem o aluguel -> ('aluguel', None, 849600, 0); condominio 0 preservado
+  [OK]   D32: com listingCategoryId todos os 50 itens de A tem finalidade (antes, 1 ficava sem pelo prefixo do tipo)
+  [OK]   tipo_imovel vira enum com FK: {'apartamento': 32, 'casa': 17}; 1 item sem tipo na fonte fica NULL (sem chute)
+  [OK]   V2: 10 novidades (exatamente os 10 ids novos de D)
+  [OK]   V2: 1 queda (X caiu R$ 200); Y (so condominio) e W (R$ 0,50) nao geram evento
+  [OK]   novidades = anuncios de D que nao estavam em A
+  [OK]   evento de queda com de/para em centavos: {"campo": "preco_aluguel", "de_cent": 849600, "para_cent": 829600}
+  [OK]   oferta: 50 + 3 estados novos (X,Y,W) + 10 novos = 63 (nao ha linha por verificacao)
+  [OK]   flag de destaque atualizada sem criar estado novo (destaque nao e mudanca de preco nem novidade)
+  [OK]   mudanca de link: mesmo anuncio (fonte, listId), link atualizado no lugar
+  [OK]   historico X (queda): ['inicial', 'preco']; aluguel(cent)=[849600, 829600] total=[899900, 879900]
+  [OK]   historico Y (condominio): ['inicial', 'custos']; aluguel(cent)=[800000, 800000] total=[884000, 894000]
+  [OK]   historico W (R$ 0,50): ['inicial', 'preco']; aluguel(cent)=[230000, 229950] total=[262000, 261950]
+  [OK]   periodo: ate T1 valia o preco A; a partir de T2 o preco B (intervalo nao observado explicito)
+  [OK]   M2 tem baseline propria (nao herda a do M1): novo monitoramento nao inunda de novidades
+  [OK]   V3: sem novidades; E (excluido e ainda listado) NAO reaparece
+  [OK]   E segue excluido: nao houve verificacao 'ok' sem ele entre as vistas
+  [OK]   apos V3: Z ausente em 2 verificacoes ok -> 'sumiu' com N=2, ainda nao com N=3 (falha e parcial nao contam)
+  [OK]   M2 V2: ANC e novidade em M2 (primeira vez NESTE monitoramento) mesmo ja existindo no sistema
+  [OK]   ANC nao e novidade em M1 (ja estava la desde a baseline): novidade e POR monitoramento
+  [OK]   1 anuncio, 2 presencas (M1 e M2)
+  [OK]   V4: F (encerrado, ausente em V3, voltou) reaparece
+  [OK]   exclusao de F foi desfeita
+  [OK]   G ('descartado') nao reaparece mesmo ausente e de volta
+  [OK]   E continua excluido (nunca saiu da lista)
+  [OK]   queda de ANC chega a M1 mesmo tendo sido gravada antes por M2 (base da comparacao = ultima oferta vista por M1)
+  [OK]   apos V4: unico 'sumido' (N=3) e Z; F e G voltaram
+  [OK]   'visto pela ultima vez' de Z em M1 = 2026-12-04T01:00:00Z (primeira_vez 2026-12-04T01:00:00Z)
+  [OK]   lista de M1 (58): oculta excluidos, mostra o reaparecido
+  [OK]   favorito escopado por monitoramento
+  [OK]   favorito de M1 nao vale em M2
+  [OK]   filtro total mensal <= R$ 5.000: 28 de 58
+  [OK]   exclusao nao apaga oferta/historico
+  [OK]   verificacao sem mudanca: 0 linhas novas em oferta, 0 eventos
+  [OK]   anuncio duplicado na mesma verificacao conta uma vez
+  [OK]   marcar como vistas (13 eventos) nao altera historico
+  [OK]   apagar monitoramento: presenca/verificacao/eventos/marcas caem em cascata; anuncio e oferta ficam
+
+=== 3. Finalidade pelo campo estruturado (D32): dois anuncios, sem 'ambas' ===
+  [OK]   venda e aluguel do mesmo imovel = dois anuncios, um preco cada -> {'999000001': ('venda', 200000000, None), '999000002': ('aluguel', None, 488600)}
+  [OK]   item com os dois precos: o preco da outra finalidade e descartado (a finalidade vem do listingCategoryId)
+  [OK]   categoria desconhecida: finalidade e precos nulos (sem chute)
+  [OK]   filtros de aluguel e de compra separam os dois anuncios
+  [OK]   queda do preco de venda e detectada no campo certo
+
+=== 4. Identidade: listId por fonte, link muda, outra fonte, chave de similaridade reservada ===
+  [OK]   mesmo fonte_id em fontes diferentes = anuncios diferentes; mesmo (fonte, listId) com link/titulo novos = o mesmo
+  [OK]   link atualizado no lugar
+  [OK]   mudar link/titulo nao cria estado de oferta (nao e dado, D18)
+  [OK]   chave_similaridade reservada, sempre NULL no MVP
+  [OK]   nos 100 itens de A e D o listId e o sufixo do link
+
+=== 5. Baseline com execucao parcial e primeira execucao falha ===
+  [OK]   1a execucao parcial e baseline
+  [OK]   2a execucao (1a 'ok') ainda e baseline: 30 anuncios da pagina 3 nao viram 'novos'
+  [OK]   3a execucao ja gera novidades
+
+=== 6. EXPLAIN QUERY PLAN (indices justificados pelas consultas) ===
+  - upsert/identidade (anuncio por fonte+listId):
+      SEARCH anuncio USING COVERING INDEX sqlite_autoindex_anuncio_1 (fonte_id=? AND codigo_na_fonte=?)
+  [OK]   sem varredura completa: upsert/identidade (anuncio por fonte+listId)
+  - oferta corrente do anuncio:
+      SEARCH oferta USING INDEX ux_oferta_corrente (anuncio_id=?)
+  [OK]   sem varredura completa: oferta corrente do anuncio
+  - presenca (novidade):
+      SEARCH presenca USING PRIMARY KEY (monitoramento_id=? AND anuncio_id=?)
+  [OK]   sem varredura completa: presenca (novidade)
+  - lista do monitoramento:
+      SEARCH p USING PRIMARY KEY (monitoramento_id=?)
+      SEARCH o USING INDEX ux_oferta_corrente (anuncio_id=?)
+      SEARCH a USING INTEGER PRIMARY KEY (rowid=?)
+      SEARCH f USING INTEGER PRIMARY KEY (rowid=?)
+      SEARCH m USING PRIMARY KEY (monitoramento_id=? AND anuncio_id=?) LEFT-JOIN
+      USE TEMP B-TREE FOR ORDER BY
+  [OK]   sem varredura completa: lista do monitoramento
+  - sumidos:
+      SEARCH p USING PRIMARY KEY (monitoramento_id=?)
+      CORRELATED SCALAR SUBQUERY 1
+      SEARCH v USING INDEX idx_verificacao_mon (monitoramento_id=? AND id>?)
+      SEARCH m USING PRIMARY KEY (monitoramento_id=? AND anuncio_id=?) LEFT-JOIN
+      USE TEMP B-TREE FOR ORDER BY
+  [OK]   sem varredura completa: sumidos
+  - novidades nao vistas:
+      SEARCH e USING INDEX idx_evento_nao_vistos (monitoramento_id=?)
+      SEARCH a USING INTEGER PRIMARY KEY (rowid=?)
+      USE TEMP B-TREE FOR LAST TERM OF ORDER BY
+  [OK]   sem varredura completa: novidades nao vistas
+  - historico de preco:
+      CO-ROUTINE h
+      CO-ROUTINE (subquery-3)
+      SEARCH o USING INDEX idx_oferta_historico (anuncio_id=?)
+      SCAN (subquery-3)
+      SCAN h
+      USE TEMP B-TREE FOR ORDER BY
+  [OK]   sem varredura completa: historico de preco
+  - gap de reaparecimento:
+      SEARCH verificacao USING INDEX idx_verificacao_mon (monitoramento_id=? AND id>? AND id<?)
+  [OK]   sem varredura completa: gap de reaparecimento
+  - eventos pendentes de push:
+      SCAN evento USING INDEX idx_evento_pendentes
+  [OK]   sem varredura completa: eventos pendentes de push
+  - retencao: anuncios nao vistos:
+      SEARCH anuncio USING COVERING INDEX idx_anuncio_ultimo_visto (ultimo_visto<?)
+  [OK]   sem varredura completa: retencao: anuncios nao vistos
+  - favoritos do monitoramento:
+      SEARCH marca_anuncio USING COVERING INDEX idx_marca_favoritos (monitoramento_id=?)
+  [OK]   sem varredura completa: favoritos do monitoramento
+
+=== 6b. Politica de retencao ===
+  [OK]   retencao apaga 3 anuncios sumidos ha > 1 ano e mantem o favorito: 4 de 7
+  [OK]   cascata sem orfaos em oferta/presenca
+  [OK]   eventos vistos antigos apagados
+
+=== 7. Runner de migracoes (SQL numerado + schema_version) ===
+  [OK]   aplica 0001 em banco vazio
+  [OK]   reexecutar e idempotente
+  [OK]   0002 aplicada; backup VACUUM INTO criado antes (banco ja tinha dados)
+  [OK]   0003 quebrada falhou: falha na migracao 0003: no such table: tabela_que_nao_existe
+  [OK]   falha reverteu TUDO (a tabela 'lixo' criada antes do erro nao existe): DDL e atomico
+  [OK]   schema_version continua em 2; conexao sem transacao aberta
+  [OK]   migracao ja aplicada e editada: detectada por checksum
+  [OK]   buraco na numeracao (0003 ausente) e rejeitado
+  [OK]   banco mais novo que o codigo: recusa subir
+
+=== 8. WAL e concorrencia (leitor nao bloqueia, escritor espera o escritor) ===
+  [OK]   leitor le o snapshot anterior durante a escrita sem esperar (0.1 ms)
+  [OK]   conexao de leitura (query_only) recusa escrita
+  [OK]   segundo escritor sem busy_timeout: 'database is locked'
+  [OK]   segundo escritor com busy_timeout=5000 espera (0.66 s) e entra apos o commit do primeiro
+  [OK]   leitor ve o dado novo depois do commit
+
+=== 9. Tamanho dos dados (simulacao) ===
+  14 dias, 336 verificacoes x 250 anuncios, 1 monitoramento: 22.1 s (66 ms por verificacao)
+  linhas: {'verificacao': 336, 'anuncio': 434, 'oferta': 465, 'presenca': 434, 'evento': 215}; arquivo: 564 KiB
+  bytes por tabela/indice (dbstat): {'oferta': 118784, 'anuncio': 106496, 'presenca': 32768, 'verificacao': 32768, 'sqlite_schema': 28672, 'idx_oferta_historico': 20480}
+  oferta (tabela + indices): 396 bytes/linha; sem deduplicacao teria 84000 linhas = 31.8 MiB so em 14 dias
+  [OK]   oferta cresce com mudancas (465 linhas), nao com verificacoes (84000 seriam gravadas sem dedup)
+  extrapolacao linear (1 monitoramento, 250 anuncios na janela, a cada 1 h, ~4,7%/dia de renovacao): ~14.4 MiB/ano; 1719 bytes por verificacao em media (inclui o crescimento de anuncio/oferta por renovacao)
+
+RESUMO: 99/99 verificacoes passaram
