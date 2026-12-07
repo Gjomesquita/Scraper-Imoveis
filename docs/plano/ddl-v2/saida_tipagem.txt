@@ -1,0 +1,35 @@
+== D37: tipagem ==
+  [OK]   data com offset (+00:00) e rejeitada: so UTC com Z
+  [OK]   data sem hora e rejeitada
+  [OK]   data impossivel (31 de fevereiro) e rejeitada
+  [OK]   texto qualquer ('a') e rejeitado como data
+  [OK]   data valida em UTC com Z e aceita
+  [OK]   frequencia abaixo de 5 min e rejeitada
+  [OK]   diario (1440) exige hora_diario
+  [OK]   UF minuscula e rejeitada (so duas maiusculas)
+  [OK]   monitoramento de vertical inexistente e rejeitado
+  [OK]   anuncio de fonte inexistente e rejeitado
+  [OK]   registrar_verificacao com fonte fora do catalogo falha, sem anuncio solto
+  [OK]   slug com maiuscula/espaco e rejeitado
+  [OK]   url_base que nao e http(s) e rejeitada
+  [OK]   robots_policy fora de strict/ignore e rejeitada
+  [OK]   spec_hash que nao e sha256 (64 hex) e rejeitado
+  [OK]   host com maiuscula e rejeitado
+  [OK]   monitoramento_fonte com fonte inexistente e rejeitada
+  [OK]   mesma fonte duas vezes no monitoramento e rejeitada
+  [OK]   sincronizar o catalogo duas vezes nao duplica vertical, dominio nem fonte
+  [OK]   spec/schema com hash novo atualiza a linha e a data (mudanca rastreavel)
+  [OK]   estado 'aberto' sem aberto_ate e rejeitado
+  [OK]   estado fora do enum e rejeitado
+  [OK]   falhas_json precisa ser objeto
+  [OK]   tipo de falha fora da taxonomia do S2 e rejeitado
+  [OK]   status HTTP fora de 100..599 e rejeitado
+  [OK]   lookup tipo_imovel semeado: apartamento, casa, terreno, comercial, outro
+  [OK]   ids de TIPO_IMOVEL_ID no codigo == ids do lookup no banco
+  [OK]   tipo_imovel_id inexistente e rejeitado
+  [OK]   CHECK de fonte_saude.ultimo_tipo == enum Kind do S2
+  [OK]   CHECK de requisicao_log.tipo == enum Kind do S2
+  [OK]   CHECK de fonte_saude.estado == enum Estado
+  [OK]   CHECK de oferta.finalidade == enum Finalidade (D32)
+
+RESUMO: 32/32 verificacoes de tipagem passaram
