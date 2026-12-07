@@ -1,0 +1,22 @@
+# Schema da vertical de brinquedo (livros): prova que o engine valida itens sem conhecer o domínio.
+vertical: livros
+versao: 1
+x-ui:                            # extensão ignorada pelo engine
+  rotulo: Livros
+
+campos:
+  id:           { tipo: str, nulo: false }
+  titulo:       { tipo: str, nulo: false }
+  preco:        { tipo: centavos }
+  paginas:      { tipo: int }
+  autor:        { tipo: str }
+  capa:         { tipo: str }
+  publicado_em: { tipo: data_iso }
+  # calculado por pós-processador (ausente numa run sem ele; por isso nulo: true)
+  centavos_por_pagina: { tipo: float }
+
+atributos:
+  isbn:          { tipo: str }
+  formato:       { tipo: enum, valores: [capa_dura, brochura, outro] }
+  formato_bruto: { tipo: str }
+  peso_g:        { tipo: int }

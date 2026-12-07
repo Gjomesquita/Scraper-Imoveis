@@ -1,0 +1,47 @@
+# Schema da vertical de imóveis (D49): o engine confere cada item final contra este arquivo.
+# Declara o item DEPOIS do pós-processamento (postprocess.py): os campos da spec da fonte,
+# menos `preco` (que vira preco_venda_cent/preco_aluguel_cent) e menos os campos sem coluna
+# (que o pós-processador move para `atributos`), mais os criados pelo pós-processador.
+# `fonte`, `vertical`, `atributos` e `coletado_em` são implícitos (o engine os põe em todo item).
+# Formato do item: D51. Os nomes são os das colunas de `anuncio` e `oferta`
+# (docs/plano/07-dicionario-de-dados.md, seções 4.4 e 4.5; ddl-v2/migrations/0001_inicial.sql).
+# Valores em dinheiro estão em centavos, como as colunas `*_cent`.
+vertical: imoveis
+versao: 1
+
+campos:
+  codigo_na_fonte: { tipo: str, nulo: false }          # anuncio.codigo_na_fonte (listId da OLX)
+  link:          { tipo: str, nulo: true }             # anuncio.link
+  titulo:        { tipo: str, nulo: true }             # anuncio.titulo; só exibição, nenhuma regra o lê (D18/I5)
+  # D32: finalidade pelo listingCategoryId. Nulo = categoria desconhecida (os dois preços ficam nulos).
+  finalidade:    { tipo: enum, nulo: true, valores: [venda, aluguel] }
+  preco_venda_cent:   { tipo: centavos, nulo: true }   # D19
+  preco_aluguel_cent: { tipo: centavos, nulo: true }   # D19
+  # D19: aluguel + condomínio + IPTU, só para aluguel; nulo em venda e em finalidade desconhecida.
+  # Na `oferta` é coluna gerada (o banco recalcula); fica no item como conferência.
+  total_mensal_cent:  { tipo: centavos, nulo: true }
+  preco_anterior_fonte_cent: { tipo: centavos, nulo: true }  # C14/D36: oldPrice da fonte
+  imagem:        { tipo: str, nulo: true }             # anuncio.imagem
+  localizacao_texto: { tipo: str, nulo: true }
+  cidade:        { tipo: str, nulo: true }             # filtro D20
+  bairro:        { tipo: str, nulo: true }             # filtro D20
+  uf:            { tipo: str, nulo: true }
+  anunciado_em:  { tipo: data_iso, nulo: true }        # na OLX é a data da última renovação (D40)
+  profissional:  { tipo: bool, nulo: true }
+  # C14/D36: flags de destaque; na tabela `oferta` são obrigatórias (0/1).
+  destaque_fonte:       { tipo: bool, nulo: false }    # isFeatured
+  destaque_imobiliario: { tipo: bool, nulo: false }    # hasRealEstateHighlight
+  fixado_topo:          { tipo: bool, nulo: false }    # fixedOnTop
+
+atributos:
+  condominio_cent:   { tipo: centavos, nulo: true }    # 0 (isento) é diferente de nulo (não informado), D19
+  iptu_cent:         { tipo: centavos, nulo: true }    # mesma regra do condomínio
+  area_m2:           { tipo: float, nulo: true }
+  quartos:           { tipo: int, nulo: true }
+  banheiros:         { tipo: int, nulo: true }
+  vagas:             { tipo: int, nulo: true }
+  tipo_imovel:       { tipo: enum, nulo: true, valores: [apartamento, casa, terreno, comercial, outro] }  # D37: tipo_imovel.slug
+  tipo_imovel_bruto: { tipo: str, nulo: true }         # texto original da fonte (D39)
+  # Sem coluna na `oferta` (D39): o pós-processador os move do nível de cima para cá.
+  renovado_ha_s:     { tipo: int, nulo: true }         # C14/D36: lastBumpAgeSecs
+  categoria_id:      { tipo: str, nulo: true }         # auditoria da finalidade (D32)

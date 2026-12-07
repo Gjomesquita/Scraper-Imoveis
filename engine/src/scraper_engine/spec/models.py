@@ -82,6 +82,26 @@ class SourceSpec(_SpecModel):
     attributes: AttributesSpec | None = None
 
 
+def formata_erros_validacao(exc: ValidationError) -> str:
+    """Lista os erros do Pydantic, um por linha, com o caminho da chave."""
+    return "\n".join(
+        f"  - {'.'.join(str(p) for p in e['loc']) or '<raiz>'}: {e['msg']}"
+        for e in exc.errors(include_url=False)
+    )
+
+
+def le_yaml(path: str | Path, rotulo: str = "spec") -> tuple[Any, str]:
+    """Lê ``path`` com ``yaml.safe_load``; devolve (dados, origem). Erros viram ``SpecError``."""
+    caminho = Path(path)
+    try:
+        data = yaml.safe_load(caminho.read_text(encoding="utf-8"))
+    except OSError as exc:
+        raise SpecError(f"{caminho}: não foi possível ler a {rotulo} ({exc})") from exc
+    except yaml.YAMLError as exc:
+        raise SpecError(f"{caminho}: YAML malformado ({exc})") from exc
+    return data, str(caminho)
+
+
 def parse_spec(data: Any, origem: str = "<memória>") -> SourceSpec:
     """Valida um dicionário (já lido do YAML) como ``SourceSpec``."""
     if not isinstance(data, dict):
@@ -89,20 +109,10 @@ def parse_spec(data: Any, origem: str = "<memória>") -> SourceSpec:
     try:
         return SourceSpec.model_validate(data)
     except ValidationError as exc:
-        linhas = [
-            f"  - {'.'.join(str(p) for p in e['loc']) or '<raiz>'}: {e['msg']}"
-            for e in exc.errors(include_url=False)
-        ]
-        raise SpecError(f"{origem}: spec inválida\n" + "\n".join(linhas)) from exc
+        raise SpecError(f"{origem}: spec inválida\n" + formata_erros_validacao(exc)) from exc
 
 
 def load_spec(path: str | Path) -> SourceSpec:
     """Lê e valida o YAML de ``path`` (``yaml.safe_load``); erro claro se inválido."""
-    caminho = Path(path)
-    try:
-        data = yaml.safe_load(caminho.read_text(encoding="utf-8"))
-    except OSError as exc:
-        raise SpecError(f"{caminho}: não foi possível ler a spec ({exc})") from exc
-    except yaml.YAMLError as exc:
-        raise SpecError(f"{caminho}: YAML malformado ({exc})") from exc
-    return parse_spec(data, str(caminho))
+    data, origem = le_yaml(path, "spec")
+    return parse_spec(data, origem)

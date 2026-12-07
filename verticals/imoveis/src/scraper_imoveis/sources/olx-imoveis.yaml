@@ -12,20 +12,38 @@ extract:
   items_key: ads               # array "ads":[...] dentro do payload
   # A OLX intercala slots de publicidade (só têm advertisingId). Descartar.
   require: [listId]
+  # D35: totalOfAds separa "zero legítimo" de falha; pageSize diz quantas páginas pedir.
+  total_key: totalOfAds
+  page_size_key: pageSize
 
+# Nomes dos campos = nomes das colunas de `anuncio`/`oferta` (docs/plano/07-dicionario-de-dados.md,
+# seções 4.4 e 4.5). Campo sem coluna própria (renovado_ha_s, categoria_id) sai daqui com nome próprio
+# e o pós-processador da vertical o move para `atributos` (que a plataforma grava em atributos_json, D39).
 fields:
-  id:          { path: listId, parse: [str] }
+  codigo_na_fonte: { path: listId, parse: [str] }           # anuncio.codigo_na_fonte
   link:        { path: url }
   titulo:      { path: subject }
-  preco:       { path: priceValue, parse: [money_br] }      # valor bruto; poc2.py separa em preco_venda ou preco_aluguel pela finalidade (D19, D32)
+  preco:       { path: priceValue, parse: [money_br] }      # valor bruto; o pós-processador da vertical separa em preco_venda_cent ou preco_aluguel_cent pela finalidade (D19, D32, D48)
+  # C14/D36: valor anterior informado pela própria OLX. Nulo se não houve mudança.
+  preco_anterior_fonte_cent: { path: oldPrice, parse: [money_br] }
   imagem:      { path: "images.0.original" }
-  localizacao: { path: location }
+  localizacao_texto: { path: location }
   cidade:      { path: locationDetails.municipality }
   bairro:      { path: locationDetails.neighbourhood }
   uf:          { path: locationDetails.uf }
   anunciado_em: { path: date, parse: [epoch_to_iso] }
+  # C14/D36: segundos desde a última renovação ("subida") do anúncio. No payload é texto ("632", "0"),
+  # por isso int_first. Maior que zero indica anúncio renovado (caso anuncio_ressuscitado).
+  # Sem coluna na `oferta`: o pós-processador o move para `atributos` (D39).
+  renovado_ha_s: { path: lastBumpAgeSecs, parse: [int_first] }
   profissional: { path: professionalAd }
+  # C14/D36: flags de destaque da OLX (booleanos no payload). Ficam fora da chave de estado da oferta:
+  # destaque não é novidade nem mudança de preço.
+  destaque_fonte:       { path: isFeatured }
+  destaque_imobiliario: { path: hasRealEstateHighlight }
+  fixado_topo:          { path: fixedOnTop }
   # D32: finalidade vem do campo estruturado listingCategoryId (1001 = venda, 1002 = aluguel).
+  # Sem coluna na `oferta`: depois de definir a finalidade, o pós-processador o move para `atributos` (D39).
   categoria_id: { path: listingCategoryId, parse: [str] }
 
 # Lista "properties": [{name, value, label}] vira atributos tipados.
@@ -35,8 +53,8 @@ attributes:
   name_key: name
   value_key: value
   map:
-    condominio:       { field: condominio,   parse: [money_br] }
-    iptu:             { field: iptu,         parse: [money_br] }
+    condominio:       { field: condominio_cent, parse: [money_br] }
+    iptu:             { field: iptu_cent,       parse: [money_br] }
     size:             { field: area_m2,      parse: [area_m2] }
     rooms:            { field: quartos,      parse: [int_first] }
     bathrooms:        { field: banheiros,    parse: [int_first] }

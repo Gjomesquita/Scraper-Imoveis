@@ -27,6 +27,8 @@ class RunResult:
     descartados_por_motivo: dict[str, int] = field(default_factory=dict)
     erros_normalizacao: dict[str, int] = field(default_factory=dict)
     enum_default_por_campo: dict[str, int] = field(default_factory=dict)
+    # "<campo>:<problema>" -> ocorrências; só é preenchido quando o Pipeline tem VerticalSpec.
+    erros_schema: dict[str, int] = field(default_factory=dict)
     total_anunciado: int | None = None
     page_size: int | None = None
     erros: list[str] = field(default_factory=list)

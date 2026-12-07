@@ -49,3 +49,7 @@ As quatro que o plano de bootstrap exige antes do código, todas já decididas:
 | D46 | [O golden é a saída do engine sobre as fixtures reduzidas](0046-golden-sobre-fixtures-reduzidas.md) | Decidido |
 | D47 | [Dependências de runtime do engine na S2](0047-dependencias-do-engine.md) | Decidido |
 | D48 | [O engine emite o preço bruto; a finalidade é da vertical](0048-preco-bruto-no-engine.md) | Decidido |
+| D49 | [O schema da vertical é validado pelo engine](0049-schema-da-vertical-no-engine.md) | Decidido |
+| D50 | [Comparação de cidade e bairro no pós-processador da vertical](0050-filtro-de-localizacao-na-vertical.md) | Decidido |
+| D51 | [Formato do item final da vertical de imóveis](0051-formato-do-item-da-vertical.md) | Decidido |
+| D52 | [Os nomes do item da vertical seguem o dicionário de dados](0052-nomes-do-item-seguem-o-dicionario.md) | Decidido |
