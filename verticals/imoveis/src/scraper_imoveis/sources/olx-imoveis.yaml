@@ -7,6 +7,20 @@ vertical: imoveis                          # o schema da vertical (campos, tipos
 robots_policy: ignore          # D17: decisão consciente do usuário, uso local
 last_verified: 2026-12-03
 
+# D65/D76: só o que difere dos padrões do engine (que já seguem a D35). Valores do estudo S2,
+# seção 7; ainda não calibrados com requisição real (docs/fontes/olx-imoveis.md).
+fetch:
+  impersonate: chrome110       # D73; PoC-1 e PoC-3 passaram com ele
+  guards:
+    block_markers: ["you have been blocked", "cf-error", "Attention Required"]  # os da PoC-1
+    allowed_hosts: ["www.olx.com.br"]
+    allowed_path_prefixes: ["/imoveis/"]   # aceita o redirect sao-paulo-e-regiao -> estado-sp
+    min_bytes: 200000          # ~20% do tamanho real das páginas (cerca de 1 MB); não vale para file:// (D68)
+
+expect:
+  min_items: 20                # página 1; abaixo disso, aviso below_min (não muda o código de saída, D66)
+  min_valid_ratio: 0.5         # S2-5; observado 0,88 nas fixtures
+
 extract:
   type: rsc_json               # payload do Next.js em self.__next_f.push([1,"..."])
   items_key: ads               # array "ads":[...] dentro do payload

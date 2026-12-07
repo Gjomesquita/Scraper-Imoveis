@@ -74,3 +74,6 @@ As quatro que o plano de bootstrap exige antes do código, todas já decididas:
 | D71 | [Falha ao ler o robots.txt em `strict`](0071-falha-do-robots-txt.md) | Decidido |
 | D72 | [Opção `--log-level`; `--max-pages` e `--debug-html` na S5b](0072-opcoes-de-log-e-debug.md) | Decidido |
 | D73 | [Fatia S5 dividida em S5a e S5b](0073-s5-dividida-em-s5a-e-s5b.md) | Decidido |
+| D74 | [Regras de fetch que os docs não cobriam (S5a)](0074-regras-de-fetch-da-s5a.md) | Decidido |
+| D75 | [Nomes complementares das estatísticas de fetch](0075-nomes-complementares-das-estatisticas.md) | Decidido |
+| D76 | [Guardas e limites de conteúdo da spec da OLX](0076-guardas-da-spec-da-olx.md) | Decidido |
