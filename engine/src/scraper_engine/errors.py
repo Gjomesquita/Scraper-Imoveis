@@ -15,3 +15,7 @@ class ExtractionError(EngineError):
 
 class NormalizationError(EngineError, ValueError):
     """Um valor não pôde ser normalizado; é contado por campo, não derruba a run."""
+
+
+class VerticalError(EngineError):
+    """Vertical não instalada, registrada mais de uma vez ou com registro inválido."""

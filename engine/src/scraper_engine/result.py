@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Literal
+
+#: Desfecho de uma run (D56). Os ``skipped_*`` do S2 entram na S5, com disjuntor e orçamento.
+Outcome = Literal["ok", "ok_empty_verified", "partial", "failed"]
 
 
 @dataclass
@@ -46,3 +49,18 @@ class RunResult:
     def ok(self) -> bool:
         """Verdadeiro se nenhuma página falhou."""
         return not self.erros
+
+    @property
+    def outcome(self) -> Outcome:
+        """Desfecho da run (D56); zero itens só é sucesso se o payload declarar total 0.
+
+        - ``ok``: há itens e nenhum erro;
+        - ``partial``: há itens, mas houve erro (página ou pós-processador, ver ``erros``);
+        - ``ok_empty_verified``: zero itens, nenhum erro e ``total_anunciado == 0``;
+        - ``failed``: zero itens e houve erro, ou zero itens sem total 0 declarado (S2-5).
+        """
+        if self.itens:
+            return "partial" if self.erros else "ok"
+        if not self.erros and self.total_anunciado == 0:
+            return "ok_empty_verified"
+        return "failed"
