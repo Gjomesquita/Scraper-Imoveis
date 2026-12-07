@@ -1,0 +1,34 @@
+{
+  "versao_redutor": "1.0.0",
+  "caso": "destaque_fixo_no_topo",
+  "descricao": "SINTÉTICO: 2 itens reais com fixedOnTop forçado para true (caso inexistente no real).",
+  "sintetico": true,
+  "data_captura": "2026-12-03",
+  "entrada": null,
+  "entrada_sha256": null,
+  "categoria_id": "1002",
+  "pagina": 1,
+  "parametros_busca": null,
+  "total_de_anuncios": 5,
+  "tamanho_pagina": 50,
+  "itens": 5,
+  "slots": 0,
+  "origem": "itens reais escolhidos de propósito entre as páginas capturadas do lote",
+  "total_de_anuncios_ajustado": true,
+  "ids_do_caso": [
+    9000000001,
+    9000000002
+  ],
+  "ids_de_contraste": [
+    9000000003,
+    9000000004,
+    9000000005
+  ],
+  "campos_sinteticos": [
+    "fixedOnTop"
+  ],
+  "ids_sinteticos": [
+    9000000001,
+    9000000002
+  ]
+}

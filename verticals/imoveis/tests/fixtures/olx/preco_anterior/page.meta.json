@@ -1,0 +1,29 @@
+{
+  "versao_redutor": "1.0.0",
+  "caso": "preco_anterior",
+  "descricao": "oldPrice preenchido (preço anterior), em aluguel e venda.",
+  "sintetico": false,
+  "data_captura": "2026-12-03",
+  "entrada": null,
+  "entrada_sha256": null,
+  "categoria_id": null,
+  "pagina": 1,
+  "parametros_busca": null,
+  "total_de_anuncios": 8,
+  "tamanho_pagina": 50,
+  "itens": 8,
+  "slots": 0,
+  "origem": "itens reais escolhidos de propósito entre as páginas capturadas do lote",
+  "total_de_anuncios_ajustado": true,
+  "ids_do_caso": [
+    9000000066,
+    9000000114,
+    9000000116,
+    9000000129,
+    9000000161,
+    9000000274,
+    9000000276,
+    9000000286
+  ],
+  "ids_de_contraste": []
+}

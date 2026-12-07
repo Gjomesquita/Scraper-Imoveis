@@ -1,0 +1,19 @@
+{
+  "versao_redutor": "1.0.0",
+  "caso": "venda_pagina_completa",
+  "descricao": "Página 1 de venda (SP e região): 50 itens e 7 slots de publicidade.",
+  "sintetico": false,
+  "data_captura": "2026-12-03",
+  "entrada": "venda_geral.html",
+  "entrada_sha256": "9c25375a4a35c11177848f08c25ba6d565db0c4f8cd6447bd6c0019255092d0a",
+  "categoria_id": "1001",
+  "pagina": 1,
+  "parametros_busca": {
+    "caminho": "/imoveis/venda/estado-sp/sao-paulo-e-regiao",
+    "consulta": {}
+  },
+  "total_de_anuncios": 2564050,
+  "tamanho_pagina": 50,
+  "itens": 50,
+  "slots": 7
+}

@@ -1,0 +1,28 @@
+{
+  "versao_redutor": "1.0.0",
+  "caso": "iptu_ausente",
+  "descricao": "Sem a propriedade iptu (nulo, não zero); um contraste com 'R$ 0'.",
+  "sintetico": false,
+  "data_captura": "2026-12-03",
+  "entrada": null,
+  "entrada_sha256": null,
+  "categoria_id": null,
+  "pagina": 1,
+  "parametros_busca": null,
+  "total_de_anuncios": 6,
+  "tamanho_pagina": 50,
+  "itens": 6,
+  "slots": 0,
+  "origem": "itens reais escolhidos de propósito entre as páginas capturadas do lote",
+  "total_de_anuncios_ajustado": true,
+  "ids_do_caso": [
+    9000000004,
+    9000000005,
+    9000000006,
+    9000000162,
+    9000000164
+  ],
+  "ids_de_contraste": [
+    9000000021
+  ]
+}

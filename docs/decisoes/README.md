@@ -45,3 +45,7 @@ As quatro que o plano de bootstrap exige antes do código, todas já decididas:
 | D42 | [Nomes das distribuições do workspace](0042-nomes-das-distribuicoes.md) | Decidido |
 | D43 | [Vite na versão mais atual, React e Mantine nas do Busca-rodas](0043-versao-do-vite.md) | Decidido |
 | D44 | [Build backend `hatchling` e versões do Python](0044-build-backend-e-python.md) | Decidido |
+| D45 | [O redutor de fixtures fica em `scripts/`](0045-redutor-de-fixtures-em-scripts.md) | Decidido |
+| D46 | [O golden é a saída do engine sobre as fixtures reduzidas](0046-golden-sobre-fixtures-reduzidas.md) | Decidido |
+| D47 | [Dependências de runtime do engine na S2](0047-dependencias-do-engine.md) | Decidido |
+| D48 | [O engine emite o preço bruto; a finalidade é da vertical](0048-preco-bruto-no-engine.md) | Decidido |

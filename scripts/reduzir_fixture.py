@@ -1,0 +1,1001 @@
+"""Reduz e anonimiza o HTML bruto da OLX para virar fixture de teste (decisão D41).
+
+Entrada: HTML bruto com o payload RSC (``self.__next_f.push([1,"..."])``). Saída: um HTML
+mínimo no mesmo formato, mais um ``.meta.json``. A mesma entrada gera sempre a mesma saída,
+byte a byte. Regras (``docs/plano/08-proposta-anonimizacao-fixtures.md``):
+
+1. lista de permissão de campos por item (o que não está nela é descartado);
+2. limpeza de texto livre (``subject`` e ``location``): telefone, e-mail, CPF/CNPJ, URL, CRECI;
+3. ``listId`` trocado por id de fixture (``9000000001`` em diante, pela ordem de aparição no
+   lote), com a mesma troca no fim da ``url`` e no slug do título; a tabela real -> fixture
+   fica FORA do git (``verticals/imoveis/tests/fixtures/raw/``);
+4. só a primeira foto, com URL trocada por ``https://img.fixture.invalid/<n>.jpg|.webp``;
+5. slots de publicidade (sem ``listId``) ficam só com ``advertisingId`` trocado por marcador.
+
+Uso (a partir da raiz do repositório)::
+
+    uv run python scripts/reduzir_fixture.py regerar          # gera tudo em olx/ e raw/
+    uv run python scripts/reduzir_fixture.py reduzir ENTRADA.html --saida PASTA --tabela T.json
+
+O módulo é importável: ``reduzir_html(html, tabela)`` e ``detectar_pii(texto)`` são usados
+pelo teste de contrato ``tests/test_fixtures_anonimas.py``.
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import logging
+import re
+import sys
+import unicodedata
+from collections.abc import Callable, Iterator, Mapping, Sequence
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+from urllib.parse import parse_qsl, urlsplit
+
+VERSAO_REDUTOR = "1.0.0"
+
+#: Primeiro id de fixture; todo ``listId`` das fixtures é >= a este valor.
+ID_FIXTURE_INICIAL = 9_000_000_001
+
+#: Domínio reservado (RFC 2606): nenhuma URL de fixture resolve para a rede real.
+DOMINIO_FIXTURE = "fixture.invalid"
+DOMINIO_IMAGENS = f"img.{DOMINIO_FIXTURE}"
+
+#: Máximo de slots de publicidade mantidos por página.
+MAX_SLOTS = 10
+
+log = logging.getLogger("reduzir_fixture")
+
+# ----------------------------------------------------------------- lista de permissão
+
+#: Campos de item mantidos (seção 1 da proposta). Qualquer outro é descartado.
+CAMPOS_ITEM: tuple[str, ...] = (
+    "listId",
+    "url",
+    "subject",
+    "priceValue",
+    "oldPrice",
+    "listingCategoryId",
+    "properties",
+    "location",
+    "locationDetails",
+    "date",
+    "lastBumpAgeSecs",
+    "isFeatured",
+    "hasRealEstateHighlight",
+    "fixedOnTop",
+    "professionalAd",
+    "images",
+)
+#: Das ``properties``, só as que a spec lê.
+PROPRIEDADES_PERMITIDAS: tuple[str, ...] = (
+    "condominio",
+    "iptu",
+    "size",
+    "rooms",
+    "bathrooms",
+    "garage_spaces",
+    "real_estate_type",
+)
+CAMPOS_PROPRIEDADE: tuple[str, ...] = ("name", "value", "label")
+#: ``locationDetails`` sem ``ddd``.
+CAMPOS_LOCALIZACAO: tuple[str, ...] = ("municipality", "neighbourhood", "uf")
+CAMPOS_IMAGEM: tuple[str, ...] = ("original", "originalWebp")
+CAMPOS_SLOT: tuple[str, ...] = ("advertisingId", "deviceType")
+#: Chaves do objeto de props que carrega ``ads`` (as que o extrator e a paginação usam).
+CAMPOS_TOPO: tuple[str, ...] = (
+    "ads",
+    "pageIndex",
+    "totalOfAds",
+    "pageSize",
+    "topoVipSelection",
+    "selectedCategoryCode",
+    "pageType",
+)
+
+# ----------------------------------------------------------------- limpeza de texto livre
+
+_EMAIL = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
+_URL_ESQUEMA = re.compile(r"(?i)(?:https?://|www\.)[^\s\"'<>\])]+")
+_URL_NUA = re.compile(
+    r"(?i)(?<![\w@.-])(?:[a-z0-9-]+\.)+(?:com|net|org|br|io|app|me|co|info|biz)\b(?:/[^\s\"'<>]*)?"
+)
+_CNPJ = re.compile(r"(?<!\d)\d{2}\.?\d{3}\.?\d{3}/?\d{4}-?\d{2}(?!\d)")
+_CPF = re.compile(r"(?<!\d)\d{3}\.?\d{3}\.?\d{3}-?\d{2}(?!\d)")
+_CRECI = re.compile(r"(?i)\bcreci\b[\s:.\-nº°#]*(?:[A-Za-z]{1,2}[-\s]?)?\d[\d./-]*(?:[A-Za-z]\b)?")
+_TEL = re.compile(r"(?<![\w.])(?:\+?55[\s.-]?)?(?:\(\d{2}\)|\d{2})[\s.-]?9?\d{4}[\s.-]?\d{4}(?!\w)")
+#: Para o detector: "creci" seguido de número em qualquer formato.
+_CRECI_DETECTA = re.compile(r"(?i)\bcreci\b[^\d\n]{0,12}\d")
+
+
+def _host_de_fixture(host: str | None) -> bool:
+    return bool(host) and (host == DOMINIO_FIXTURE or str(host).endswith("." + DOMINIO_FIXTURE))
+
+
+def _url_fora_da_fixture(achado: str) -> bool:
+    """True se a URL achada não aponta para ``*.fixture.invalid``."""
+    bruto = achado if re.match(r"(?i)https?://", achado) else "http://" + achado
+    try:
+        host = urlsplit(bruto).hostname
+    except ValueError:
+        return True
+    return not _host_de_fixture(host)
+
+
+def limpar_texto(texto: str, vendedor: str | None = None) -> str:
+    """Troca por marcadores telefone, e-mail, CPF/CNPJ, URL e CRECI do texto livre.
+
+    Se ``vendedor`` (nome do anunciante, de ``olxPay``) aparecer no texto, vira ``[VENDEDOR]``.
+    """
+    if vendedor and len(vendedor.strip()) >= 4:
+        texto = re.sub(re.escape(vendedor.strip()), "[VENDEDOR]", texto, flags=re.IGNORECASE)
+    texto = _EMAIL.sub("[EMAIL]", texto)
+    texto = _URL_ESQUEMA.sub("[URL]", texto)
+    texto = _URL_NUA.sub("[URL]", texto)
+    texto = _CNPJ.sub("[DOC]", texto)
+    texto = _CPF.sub("[DOC]", texto)
+    texto = _CRECI.sub("[CRECI]", texto)
+    return _TEL.sub("[TEL]", texto)
+
+
+def detectar_pii(texto: str, *, so_urls: bool = False) -> list[str]:
+    """Lista os tipos de dado pessoal/externo achados em ``texto`` (vazia se limpo).
+
+    Com ``so_urls=True`` (campos que já são URL, como ``url`` e ``images``) só confere se a
+    URL aponta para ``*.fixture.invalid``; telefone e documento não fazem sentido ali.
+    """
+    achados: list[str] = []
+    for m in _URL_ESQUEMA.finditer(texto):
+        if _url_fora_da_fixture(m.group()):
+            achados.append("url")
+    for m in _URL_NUA.finditer(texto):
+        if _url_fora_da_fixture(m.group()):
+            achados.append("url")
+    if _EMAIL.search(texto):
+        achados.append("email")
+    if so_urls:
+        return sorted(set(achados))
+    # URLs já conferidas acima; o id numérico no fim delas não é telefone nem documento.
+    resto = _URL_ESQUEMA.sub(" ", texto)
+    if _CNPJ.search(resto) or _CPF.search(resto):
+        achados.append("cpf_cnpj")
+    if _CRECI_DETECTA.search(resto):
+        achados.append("creci")
+    if _TEL.search(resto):
+        achados.append("telefone")
+    return sorted(set(achados))
+
+
+def slugificar(texto: str) -> str:
+    """Slug no estilo da OLX: minúsculas, sem acento, não alfanumérico vira hífen."""
+    sem_acento = "".join(
+        c for c in unicodedata.normalize("NFD", texto) if not unicodedata.combining(c)
+    )
+    slug = re.sub(r"[^a-z0-9]+", "-", sem_acento.lower()).strip("-")
+    return slug[:100].rstrip("-")
+
+
+# ----------------------------------------------------------------- leitura do payload RSC
+
+_PUSH = re.compile(r'self\.__next_f\.push\(\[1,"(.*?)"\]\)</script>', re.S)
+_DECODER = json.JSONDecoder()
+
+
+def rsc_texto(html: str) -> str:
+    """Junta os pedaços ``self.__next_f.push([1,"..."])`` decodificados (como o extrator)."""
+    partes: list[str] = []
+    for m in _PUSH.finditer(html):
+        try:
+            partes.append(json.loads('"' + m.group(1) + '"'))
+        except json.JSONDecodeError:
+            continue
+    return "".join(partes)
+
+
+def rsc_objetos(html: str) -> list[Any]:
+    """Objetos JSON das linhas ``<id>:<json>`` do payload (as que não são JSON são ignoradas)."""
+    objetos: list[Any] = []
+    for linha in rsc_texto(html).split("\n"):
+        _, sep, resto = linha.partition(":")
+        if not sep:
+            continue
+        try:
+            objetos.append(json.loads(resto))
+        except json.JSONDecodeError:
+            continue
+    return objetos
+
+
+def _maior_ads(texto: str) -> list[Any]:
+    melhor: list[Any] = []
+    for m in re.finditer(r'"ads":\[', texto):
+        try:
+            obj, _ = _DECODER.raw_decode(texto, m.end() - 1)
+        except json.JSONDecodeError:
+            continue
+        if isinstance(obj, list) and len(obj) > len(melhor):
+            melhor = obj
+    return melhor
+
+
+def _inteiro(texto: str, chave: str) -> int | None:
+    m = re.search(rf'"{re.escape(chave)}":(\d+)', texto)
+    return int(m.group(1)) if m else None
+
+
+@dataclass(frozen=True)
+class PaginaBruta:
+    """O que interessa de uma página capturada."""
+
+    ads: list[Any]
+    total: int | None
+    tamanho: int | None
+    indice: int | None
+    categoria: str | None
+
+
+def ler_pagina(html: str) -> PaginaBruta:
+    texto = rsc_texto(html)
+    cat = re.search(r'"selectedCategoryCode":"(\d+)"', texto)
+    return PaginaBruta(
+        ads=_maior_ads(texto),
+        total=_inteiro(texto, "totalOfAds"),
+        tamanho=_inteiro(texto, "pageSize"),
+        indice=_inteiro(texto, "pageIndex"),
+        categoria=cat.group(1) if cat else None,
+    )
+
+
+def id_real(item: Any) -> int | None:
+    """``listId`` do item bruto como inteiro, ou None se for slot (sem ``listId``)."""
+    if not isinstance(item, Mapping):
+        return None
+    bruto = item.get("listId")
+    if bruto in (None, "", 0):
+        return None
+    try:
+        return int(bruto)
+    except (TypeError, ValueError):
+        return None
+
+
+# ----------------------------------------------------------------- redução
+
+Tabela = dict[int, int]
+
+
+def id_fixture(tabela: Tabela, real: int) -> int:
+    """Id de fixture do ``listId`` real; atribui o próximo (pela ordem de chamada) se novo."""
+    if real not in tabela:
+        tabela[real] = ID_FIXTURE_INICIAL + len(tabela)
+    return tabela[real]
+
+
+def reescrever_url(url: str, subject: str, novo_id: int) -> str:
+    """Troca host por ``*.fixture.invalid``, o slug pelo do título limpo e o id pelo novo."""
+    partes = urlsplit(url)
+    host = partes.hostname or ""
+    sufixo = ".olx.com.br"
+    sub = host[: -len(sufixo)] if host.endswith(sufixo) else ""
+    sub = slugificar(sub) if sub else ""
+    novo_host = f"{sub}.{DOMINIO_FIXTURE}" if sub else DOMINIO_FIXTURE
+    segmentos = [slugificar(s) for s in partes.path.split("/") if s]
+    pasta = [s for s in segmentos[:-1] if s]
+    slug = slugificar(subject)
+    ultimo = f"{slug}-{novo_id}" if slug else str(novo_id)
+    return f"https://{novo_host}/" + "/".join([*pasta, ultimo])
+
+
+def _limpo(valor: Any, vendedor: str | None = None) -> Any:
+    return limpar_texto(valor, vendedor) if isinstance(valor, str) else valor
+
+
+def nome_do_vendedor(bruto: Mapping[str, Any]) -> str | None:
+    """Nome do anunciante (``olxPay``), usado só para tirá-lo do texto livre; nunca é gravado."""
+    olx_pay = bruto.get("olxPay")
+    nome = olx_pay.get("transactionalSellerName") if isinstance(olx_pay, Mapping) else None
+    return nome if isinstance(nome, str) else None
+
+
+def reduzir_anuncio(bruto: Mapping[str, Any], novo_id: int) -> dict[str, Any]:
+    """Item bruto -> item reduzido (só a lista de permissão, textos limpos, ids trocados)."""
+    vendedor = nome_do_vendedor(bruto)
+    subject = _limpo(bruto.get("subject"), vendedor)
+    saida: dict[str, Any] = {}
+    for chave in CAMPOS_ITEM:
+        if chave not in bruto:
+            continue
+        valor = bruto[chave]
+        if chave == "listId":
+            saida[chave] = novo_id
+        elif chave == "url":
+            ok = isinstance(valor, str) and isinstance(subject, str)
+            saida[chave] = reescrever_url(valor, subject, novo_id) if ok else None
+        elif chave in ("subject", "location"):
+            saida[chave] = subject if chave == "subject" else _limpo(valor, vendedor)
+        elif chave == "locationDetails":
+            saida[chave] = (
+                {c: _limpo(valor[c], vendedor) for c in CAMPOS_LOCALIZACAO if c in valor}
+                if isinstance(valor, Mapping)
+                else None
+            )
+        elif chave == "properties":
+            saida[chave] = [
+                {c: p[c] for c in CAMPOS_PROPRIEDADE if c in p}
+                for p in (valor if isinstance(valor, list) else [])
+                if isinstance(p, Mapping) and p.get("name") in PROPRIEDADES_PERMITIDAS
+            ]
+        elif chave == "images":
+            saida[chave] = _reduzir_imagens(valor, novo_id)
+        else:
+            saida[chave] = valor
+    return saida
+
+
+def _reduzir_imagens(valor: Any, novo_id: int) -> list[dict[str, str]]:
+    if not isinstance(valor, list) or not valor or not isinstance(valor[0], Mapping):
+        return []
+    primeira = valor[0]
+    marcador = {
+        "original": f"https://{DOMINIO_IMAGENS}/{novo_id}.jpg",
+        "originalWebp": f"https://{DOMINIO_IMAGENS}/{novo_id}.webp",
+    }
+    return [{c: marcador[c] for c in CAMPOS_IMAGEM if c in primeira}]
+
+
+def reduzir_slot(numero: int, bruto: Mapping[str, Any]) -> dict[str, Any]:
+    """Slot de publicidade: ``advertisingId`` vira marcador; nada mais é mantido."""
+    saida: dict[str, Any] = {"advertisingId": f"fixture-slot-{numero}"}
+    if "deviceType" in bruto:
+        saida["deviceType"] = bruto["deviceType"]
+    return saida
+
+
+def montar_html(
+    ads: Sequence[Mapping[str, Any]],
+    *,
+    total: int | None,
+    tamanho: int | None,
+    indice: int | None,
+    categoria: str | None,
+) -> str:
+    """HTML mínimo com o payload no formato ``self.__next_f.push([1,"<JSON escapado>"])``."""
+    props: dict[str, Any] = {"ads": list(ads)}
+    if indice is not None:
+        props["pageIndex"] = indice
+    if total is not None:
+        props["totalOfAds"] = total
+    if tamanho is not None:
+        props["pageSize"] = tamanho
+    props["topoVipSelection"] = {"seller": None, "ads": []}
+    if categoria is not None:
+        props["selectedCategoryCode"] = categoria
+    props["pageType"] = "listing"
+    arvore = ["$", "main", None, {"children": ["$", "$L38", None, props]}]
+    linha = "20:" + json.dumps(arvore, ensure_ascii=False, separators=(",", ":")) + "\n"
+    # String JSON escapada, sem as aspas externas; "</" escapado para não fechar o <script>.
+    literal = json.dumps(linha, ensure_ascii=False)[1:-1].replace("</", "<\\/")
+    return (
+        '<!DOCTYPE html>\n<html lang="pt-BR"><head><meta charset="utf-8">'
+        "<title>Fixture anonimizada</title></head><body>"
+        "<script>(self.__next_f=self.__next_f||[]).push([0])</script>"
+        f'<script>self.__next_f.push([1,"{literal}"])</script>'
+        "</body></html>\n"
+    )
+
+
+@dataclass
+class ResultadoReducao:
+    html: str
+    meta: dict[str, Any]
+    itens: int
+    slots: int
+    ids: list[int] = field(default_factory=list)
+
+
+def _parametros_busca(url_captura: str | None) -> dict[str, Any] | None:
+    if not url_captura:
+        return None
+    partes = urlsplit(url_captura)
+    # Só caminho e consulta: sem host, cookies ou cabeçalhos.
+    return {"caminho": partes.path, "consulta": dict(parse_qsl(partes.query))}
+
+
+def montar_meta(
+    *,
+    caso: str,
+    descricao: str,
+    data_captura: str | None,
+    itens: int,
+    slots: int,
+    total: int | None,
+    tamanho: int | None,
+    pagina: int | None,
+    categoria: str | None,
+    url_captura: str | None = None,
+    entrada: str | None = None,
+    entrada_sha256: str | None = None,
+    sintetico: bool = False,
+    extras: Mapping[str, Any] | None = None,
+) -> dict[str, Any]:
+    meta: dict[str, Any] = {
+        "versao_redutor": VERSAO_REDUTOR,
+        "caso": caso,
+        "descricao": descricao,
+        "sintetico": sintetico,
+        "data_captura": data_captura,
+        "entrada": entrada,
+        "entrada_sha256": entrada_sha256,
+        "categoria_id": categoria,
+        "pagina": pagina,
+        "parametros_busca": _parametros_busca(url_captura),
+        "total_de_anuncios": total,
+        "tamanho_pagina": tamanho,
+        "itens": itens,
+        "slots": slots,
+    }
+    if extras:
+        meta.update(extras)
+    return meta
+
+
+def reduzir_html(
+    html: str,
+    tabela: Tabela,
+    *,
+    caso: str = "pagina",
+    descricao: str = "",
+    data_captura: str | None = None,
+    entrada: str | None = None,
+    url_captura: str | None = None,
+) -> ResultadoReducao:
+    """HTML bruto -> fixture reduzida (HTML + meta). ``tabela`` é atualizada com ids novos.
+
+    Itens e slots mantêm a ordem original. Mesma entrada com a mesma tabela inicial gera a
+    mesma saída, byte a byte.
+    """
+    pagina = ler_pagina(html)
+    saida: list[dict[str, Any]] = []
+    ids: list[int] = []
+    slots = 0
+    for item in pagina.ads:
+        real = id_real(item)
+        if real is not None:
+            novo = id_fixture(tabela, real)
+            saida.append(reduzir_anuncio(item, novo))
+            ids.append(novo)
+        elif isinstance(item, Mapping) and "advertisingId" in item and slots < MAX_SLOTS:
+            slots += 1
+            saida.append(reduzir_slot(slots, item))
+    pagina_html = montar_html(
+        saida,
+        total=pagina.total,
+        tamanho=pagina.tamanho,
+        indice=pagina.indice,
+        categoria=pagina.categoria,
+    )
+    meta = montar_meta(
+        caso=caso,
+        descricao=descricao,
+        data_captura=data_captura,
+        itens=len(ids),
+        slots=slots,
+        total=pagina.total,
+        tamanho=pagina.tamanho,
+        pagina=pagina.indice,
+        categoria=pagina.categoria,
+        url_captura=url_captura,
+        entrada=entrada,
+        entrada_sha256=hashlib.sha256(html.encode("utf-8")).hexdigest(),
+    )
+    return ResultadoReducao(html=pagina_html, meta=meta, itens=len(ids), slots=slots, ids=ids)
+
+
+def serializar_meta(meta: Mapping[str, Any]) -> str:
+    return json.dumps(meta, ensure_ascii=False, indent=2) + "\n"
+
+
+def gravar_fixture(pasta: Path, html: str, meta: Mapping[str, Any]) -> None:
+    pasta.mkdir(parents=True, exist_ok=True)
+    # Bytes explícitos: o Windows não pode converter \n em \r\n (saída idêntica em qualquer SO).
+    (pasta / "page.html").write_bytes(html.encode("utf-8"))
+    (pasta / "page.meta.json").write_bytes(serializar_meta(meta).encode("utf-8"))
+
+
+# ----------------------------------------------------------------- casos escolhidos de propósito
+
+Bruto = Mapping[str, Any]
+
+
+def props_de(item: Bruto) -> dict[str, str]:
+    props = item.get("properties")
+    if not isinstance(props, list):
+        return {}
+    return {str(p.get("name")): str(p.get("value")) for p in props if isinstance(p, Mapping)}
+
+
+def _preco(item: Bruto) -> int:
+    return int(re.sub(r"\D", "", str(item.get("priceValue") or "")) or 0)
+
+
+def _categoria(item: Bruto) -> str:
+    return str(item.get("listingCategoryId"))
+
+
+def _escolher(
+    pool: Sequence[Bruto],
+    pred: Callable[[Bruto], bool],
+    n: int,
+    usados: set[int],
+    categoria: str | None = None,
+) -> list[Bruto]:
+    """Primeiros ``n`` itens do ``pool`` (ordem de aparição) que satisfazem ``pred``."""
+    achados: list[Bruto] = []
+    for item in pool:
+        real = id_real(item)
+        if real is None or real in usados:
+            continue
+        if categoria is not None and _categoria(item) != categoria:
+            continue
+        if pred(item):
+            achados.append(item)
+            usados.add(real)
+            if len(achados) == n:
+                break
+    return achados
+
+
+@dataclass(frozen=True)
+class Selecao:
+    """Itens de um caso: ``positivos`` exibem o caso; ``contraste`` são o termo de comparação."""
+
+    positivos: list[Bruto]
+    contraste: list[Bruto] = field(default_factory=list)
+    #: Índices (na lista final) onde entram slots de publicidade.
+    posicoes_slots: tuple[int, ...] = ()
+    #: Campos alterados à mão (caso sintético); vazio nos casos reais.
+    ajustes: Mapping[str, Any] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class Caso:
+    nome: str
+    descricao: str
+    selecionar: Callable[[Sequence[Bruto]], Selecao]
+    sintetico: bool = False
+
+
+def _sem(chave: str) -> Callable[[Bruto], bool]:
+    return lambda i: chave not in props_de(i)
+
+
+def _tem(chave: str, valor: str) -> Callable[[Bruto], bool]:
+    return lambda i: props_de(i).get(chave) == valor
+
+
+def _sel_sem_tipo(pool: Sequence[Bruto]) -> Selecao:
+    u: set[int] = set()
+    pos = _escolher(pool, _sem("real_estate_type"), 2, u, "1002")
+    ctr = _escolher(pool, lambda i: "real_estate_type" in props_de(i), 4, u, "1002")
+    return Selecao(pos, ctr)
+
+
+def _sel_cond_zero(pool: Sequence[Bruto]) -> Selecao:
+    u: set[int] = set()
+    pos = _escolher(pool, _tem("condominio", "R$ 0"), 3, u, "1002")
+    pos += _escolher(pool, _tem("condominio", "R$ 0"), 2, u, "1001")
+    # Zero é diferente de ausente: um item sem a propriedade serve de contraste.
+    ctr = _escolher(pool, _sem("condominio"), 1, u)
+    return Selecao(pos, ctr)
+
+
+def _sel_iptu_ausente(pool: Sequence[Bruto]) -> Selecao:
+    u: set[int] = set()
+    pos = _escolher(pool, _sem("iptu"), 3, u, "1002")
+    pos += _escolher(pool, _sem("iptu"), 2, u, "1001")
+    ctr = _escolher(pool, _tem("iptu", "R$ 0"), 1, u)
+    return Selecao(pos, ctr)
+
+
+def _sel_preco_anterior(pool: Sequence[Bruto]) -> Selecao:
+    u: set[int] = set()
+    pos = _escolher(pool, lambda i: bool(i.get("oldPrice")), 4, u, "1002")
+    pos += _escolher(pool, lambda i: bool(i.get("oldPrice")), 4, u, "1001")
+    return Selecao(pos)
+
+
+def _ressuscitado(item: Bruto) -> bool:
+    try:
+        return int(str(item.get("lastBumpAgeSecs"))) > 0
+    except ValueError:
+        return False
+
+
+def _sel_ressuscitado(pool: Sequence[Bruto]) -> Selecao:
+    u: set[int] = set()
+    pos = _escolher(pool, _ressuscitado, 3, u, "1002")
+    pos += _escolher(pool, _ressuscitado, 3, u, "1001")
+    ctr = _escolher(pool, lambda i: not _ressuscitado(i), 2, u)
+    return Selecao(pos, ctr)
+
+
+def _sel_destaque(pool: Sequence[Bruto]) -> Selecao:
+    u: set[int] = set()
+    pos = _escolher(pool, lambda i: bool(i.get("isFeatured")), 2, u)
+    pos += _escolher(pool, lambda i: bool(i.get("hasRealEstateHighlight")), 3, u)
+    ctr = _escolher(
+        pool,
+        lambda i: (
+            not (i.get("isFeatured") or i.get("hasRealEstateHighlight") or i.get("fixedOnTop"))
+        ),
+        1,
+        u,
+    )
+    return Selecao(pos, ctr)
+
+
+def _sel_fixo_no_topo(pool: Sequence[Bruto]) -> Selecao:
+    # Nenhum item real tem fixedOnTop verdadeiro: 2 itens reais ganham o campo à mão.
+    u: set[int] = set()
+    sel = _escolher(pool, lambda i: i.get("fixedOnTop") is False, 5, u)
+    ids = [id_real(i) for i in sel[:2]]
+    return Selecao(sel[:2], sel[2:], ajustes={"fixedOnTop": True, "_ids": ids})
+
+
+def _duplo_proposito(item: Bruto) -> bool:
+    texto = str(item.get("subject")).lower()
+    return "venda" in texto and "alug" in texto
+
+
+def _sel_finalidade(pool: Sequence[Bruto]) -> Selecao:
+    # Títulos que citam venda E aluguel: só o listingCategoryId diz a finalidade (D32).
+    u: set[int] = set()
+    pos = _escolher(pool, _duplo_proposito, 3, u, "1001")
+    pos += _escolher(pool, _duplo_proposito, 3, u, "1002")
+    return Selecao(pos)
+
+
+def _sel_valor_alto(pool: Sequence[Bruto]) -> Selecao:
+    vendas = [i for i in pool if _categoria(i) == "1001" and id_real(i) is not None]
+    return Selecao(sorted(vendas, key=lambda i: (-_preco(i), id_real(i) or 0))[:5])
+
+
+def _sel_slots(pool: Sequence[Bruto]) -> Selecao:
+    u: set[int] = set()
+    pos = _escolher(pool, lambda _i: True, 5, u, "1002")
+    return Selecao(pos, posicoes_slots=(2, 4))
+
+
+CASOS: tuple[Caso, ...] = (
+    Caso(
+        "aluguel_sem_tipo_imovel",
+        "Aluguel sem a propriedade real_estate_type (enum cai no padrão da spec).",
+        _sel_sem_tipo,
+    ),
+    Caso(
+        "condominio_zero",
+        "Condomínio 'R$ 0' (zero legítimo) e um contraste com a propriedade ausente.",
+        _sel_cond_zero,
+    ),
+    Caso(
+        "iptu_ausente",
+        "Sem a propriedade iptu (nulo, não zero); um contraste com 'R$ 0'.",
+        _sel_iptu_ausente,
+    ),
+    Caso(
+        "preco_anterior",
+        "oldPrice preenchido (preço anterior), em aluguel e venda.",
+        _sel_preco_anterior,
+    ),
+    Caso(
+        "anuncio_ressuscitado",
+        "lastBumpAgeSecs maior que zero (anúncio renovado); dois itens com 0 de contraste.",
+        _sel_ressuscitado,
+    ),
+    Caso(
+        "destaque",
+        "isFeatured e hasRealEstateHighlight verdadeiros (fixedOnTop nunca é verdadeiro "
+        "nos dados reais: veja destaque_fixo_no_topo).",
+        _sel_destaque,
+    ),
+    Caso(
+        "destaque_fixo_no_topo",
+        "SINTÉTICO: 2 itens reais com fixedOnTop forçado para true (caso inexistente no real).",
+        _sel_fixo_no_topo,
+        sintetico=True,
+    ),
+    Caso(
+        "finalidade_por_categoria",
+        "Títulos que citam venda e aluguel: a finalidade vem só de listingCategoryId.",
+        _sel_finalidade,
+    ),
+    Caso("venda_valor_alto", "Os 5 maiores valores de venda do lote.", _sel_valor_alto),
+    Caso(
+        "slot_sem_listid",
+        "5 itens com 2 slots de publicidade (sem listId) entre eles: devem ser descartados.",
+        _sel_slots,
+    ),
+)
+
+
+def montar_caso(
+    caso: Caso, pool: Sequence[Bruto], tabela: Tabela, data_captura: str
+) -> ResultadoReducao:
+    """Fixture de caso: itens reais escolhidos, reduzidos com a mesma tabela do lote."""
+    sel = caso.selecionar(pool)
+    brutos = [dict(i) for i in sel.positivos + sel.contraste]
+    ids_alterados: list[int] = []
+    campos_sinteticos: list[str] = []
+    if caso.sintetico:
+        reais_alterados = sel.ajustes["_ids"]
+        for item in brutos:
+            if id_real(item) in reais_alterados:
+                item["fixedOnTop"] = True
+        campos_sinteticos = ["fixedOnTop"]
+    itens: list[dict[str, Any]] = []
+    for item in brutos:
+        real = id_real(item)
+        if real is None:
+            continue
+        itens.append(reduzir_anuncio(item, id_fixture(tabela, real)))
+    n_pos = len(sel.positivos)
+    ids_caso = [i["listId"] for i in itens[:n_pos]]
+    ids_contraste = [i["listId"] for i in itens[n_pos:]]
+    if caso.sintetico:
+        ids_alterados = ids_caso
+    slots = 0
+    for pos in sel.posicoes_slots:
+        slots += 1
+        itens.insert(pos, reduzir_slot(slots, {"deviceType": "desktop"}))
+    categorias = {str(i.get("listingCategoryId")) for i in itens if "listId" in i}
+    categoria = categorias.pop() if len(categorias) == 1 else None
+    n_itens = sum(1 for i in itens if "listId" in i)
+    html = montar_html(itens, total=n_itens, tamanho=50, indice=1, categoria=categoria)
+    extras: dict[str, Any] = {
+        "origem": "itens reais escolhidos de propósito entre as páginas capturadas do lote",
+        "total_de_anuncios_ajustado": True,
+        "ids_do_caso": ids_caso,
+        "ids_de_contraste": ids_contraste,
+    }
+    if caso.sintetico:
+        extras["campos_sinteticos"] = campos_sinteticos
+        extras["ids_sinteticos"] = ids_alterados
+    meta = montar_meta(
+        caso=caso.nome,
+        descricao=caso.descricao,
+        data_captura=data_captura,
+        itens=n_itens,
+        slots=slots,
+        total=n_itens,
+        tamanho=50,
+        pagina=1,
+        categoria=categoria,
+        sintetico=caso.sintetico,
+        extras=extras,
+    )
+    return ResultadoReducao(html=html, meta=meta, itens=n_itens, slots=slots, ids=ids_caso)
+
+
+# ----------------------------------------------------------------- lote (regerar tudo)
+
+DATA_CAPTURA_LOTE = "2026-12-03"
+
+
+@dataclass(frozen=True)
+class Entrada:
+    """Uma captura bruta do lote. ``saida`` vazio = só entra na tabela de ids e no conjunto."""
+
+    arquivo: str  # relativo a docs/plano
+    relatorio: str  # report.json que a descreve (relativo a docs/plano)
+    caso_relatorio: str  # valor de "case" no report.json
+    saida: str = ""
+    descricao: str = ""
+    duplicata_de: str = ""
+
+
+LOTE: tuple[Entrada, ...] = (
+    Entrada(
+        "poc1/fixtures/A_path_chrome.html",
+        "poc1/fixtures/report.json",
+        "A_path_chrome",
+        "aluguel_pagina_completa",
+        "Página 1 de aluguel (SP e região): 50 itens e 7 slots de publicidade.",
+    ),
+    Entrada(
+        "poc1/fixtures/B_path_chrome110.html",
+        "poc1/fixtures/report.json",
+        "B_path_chrome110",
+        duplicata_de="poc1/fixtures/A_path_chrome.html",
+    ),
+    Entrada("poc1/fixtures/C_query_precos.html", "poc1/fixtures/report.json", "C_query_precos"),
+    Entrada("poc1/fixtures/D_query_pagina2.html", "poc1/fixtures/report.json", "D_query_pagina2"),
+    Entrada(
+        "poc3/fixtures/aluguel_apartamentos.html",
+        "poc3/fixtures/report.json",
+        "aluguel_apartamentos",
+    ),
+    Entrada(
+        "poc3/fixtures/venda_geral.html",
+        "poc3/fixtures/report.json",
+        "venda_geral",
+        "venda_pagina_completa",
+        "Página 1 de venda (SP e região): 50 itens e 7 slots de publicidade.",
+    ),
+    Entrada(
+        "poc3/fixtures/venda_terrenos.html",
+        "poc3/fixtures/report.json",
+        "venda_terrenos",
+        duplicata_de="poc3/fixtures/venda_geral.html",
+    ),
+    Entrada(
+        "poc3/fixtures/venda_apartamentos.html",
+        "poc3/fixtures/report.json",
+        "venda_apartamentos",
+    ),
+    Entrada("poc3/fixtures/venda_casas.html", "poc3/fixtures/report.json", "venda_casas"),
+)
+
+
+def _url_do_relatorio(raiz_docs: Path, entrada: Entrada) -> str | None:
+    dados = json.loads((raiz_docs / entrada.relatorio).read_text(encoding="utf-8"))
+    for linha in dados:
+        if linha.get("case") == entrada.caso_relatorio:
+            return str(linha.get("url"))
+    return None
+
+
+def regerar(raiz_docs: Path, pasta_saida: Path, pasta_raw: Path) -> int:
+    """Regera todas as fixtures a partir dos HTML brutos. Devolve o código de saída."""
+    tabela: Tabela = {}
+    pool: list[Bruto] = []
+    vistos: set[int] = set()
+    ids_por_entrada: dict[str, list[int]] = {}
+    erros = 0
+    for entrada in LOTE:
+        caminho = raiz_docs / entrada.arquivo
+        html = caminho.read_text(encoding="utf-8")
+        pagina = ler_pagina(html)
+        ids_reais = [r for r in (id_real(i) for i in pagina.ads) if r is not None]
+        ids_por_entrada[entrada.arquivo] = ids_reais
+        if entrada.duplicata_de:
+            igual = ids_por_entrada.get(entrada.duplicata_de) == ids_reais
+            log.info(
+                "%s: duplicata de %s (mesmos ids e ordem: %s); ignorada",
+                entrada.arquivo,
+                entrada.duplicata_de,
+                igual,
+            )
+            if not igual:
+                erros += 1
+            continue
+        for item in pagina.ads:
+            real = id_real(item)
+            if real is not None and real not in vistos:
+                vistos.add(real)
+                pool.append(item)
+        resultado = reduzir_html(
+            html,
+            tabela,
+            caso=entrada.saida or entrada.caso_relatorio,
+            descricao=entrada.descricao,
+            data_captura=DATA_CAPTURA_LOTE,
+            entrada=caminho.name,
+            url_captura=_url_do_relatorio(raiz_docs, entrada),
+        )
+        log.info(
+            "%s: %d itens, %d slots, totalOfAds=%s, pageSize=%s, pagina=%s",
+            entrada.arquivo,
+            resultado.itens,
+            resultado.slots,
+            resultado.meta["total_de_anuncios"],
+            resultado.meta["tamanho_pagina"],
+            resultado.meta["pagina"],
+        )
+        if entrada.saida:
+            gravar_fixture(pasta_saida / entrada.saida, resultado.html, resultado.meta)
+    for caso in CASOS:
+        resultado = montar_caso(caso, pool, tabela, DATA_CAPTURA_LOTE)
+        log.info("caso %s: %d itens, %d slots", caso.nome, resultado.itens, resultado.slots)
+        gravar_fixture(pasta_saida / caso.nome, resultado.html, resultado.meta)
+    gravar_tabela(pasta_raw / "tabela_ids.json", tabela)
+    log.info("tabela real->fixture: %d ids em %s", len(tabela), pasta_raw / "tabela_ids.json")
+    return 1 if erros else 0
+
+
+def gravar_tabela(caminho: Path, tabela: Tabela) -> None:
+    """Grava a tabela real -> fixture (FORA do git: vive em ``fixtures/raw/``)."""
+    caminho.parent.mkdir(parents=True, exist_ok=True)
+    dados = {
+        "versao_redutor": VERSAO_REDUTOR,
+        "tabela": {str(real): novo for real, novo in tabela.items()},
+    }
+    texto = json.dumps(dados, ensure_ascii=False, indent=1) + "\n"
+    caminho.write_bytes(texto.encode("utf-8"))
+
+
+def ler_tabela(caminho: Path) -> Tabela:
+    if not caminho.exists():
+        return {}
+    dados = json.loads(caminho.read_text(encoding="utf-8"))
+    return {int(real): int(novo) for real, novo in dados["tabela"].items()}
+
+
+# ----------------------------------------------------------------- CLI
+
+
+def _raiz_repo() -> Path:
+    return Path(__file__).resolve().parent.parent
+
+
+def _cmd_reduzir(args: argparse.Namespace) -> int:
+    entrada = Path(args.entrada)
+    html = entrada.read_text(encoding="utf-8")
+    tabela_caminho = Path(args.tabela)
+    tabela = ler_tabela(tabela_caminho)
+    resultado = reduzir_html(
+        html,
+        tabela,
+        caso=args.caso or entrada.stem,
+        data_captura=args.data_captura,
+        entrada=entrada.name,
+        url_captura=args.url_captura,
+    )
+    gravar_fixture(Path(args.saida), resultado.html, resultado.meta)
+    gravar_tabela(tabela_caminho, tabela)
+    sys.stdout.write(f"{resultado.itens} itens, {resultado.slots} slots -> {args.saida}\n")
+    return 0
+
+
+def _cmd_regerar(args: argparse.Namespace) -> int:
+    raiz = _raiz_repo()
+    return regerar(Path(args.docs or raiz / "docs" / "plano"), Path(args.saida), Path(args.raw))
+
+
+def _argumentos(argv: Sequence[str] | None) -> argparse.Namespace:
+    raiz = _raiz_repo()
+    base = raiz / "verticals" / "imoveis" / "tests" / "fixtures"
+    ap = argparse.ArgumentParser(description="Reduz e anonimiza fixtures HTML da OLX (D41).")
+    sub = ap.add_subparsers(dest="comando", required=True)
+
+    uma = sub.add_parser("reduzir", help="reduz um HTML bruto (a tabela de ids é atualizada)")
+    uma.add_argument("entrada", help="HTML bruto")
+    uma.add_argument("--saida", required=True, help="pasta de saída (page.html e page.meta.json)")
+    uma.add_argument("--tabela", required=True, help="JSON da tabela real->fixture (fora do git)")
+    uma.add_argument("--caso", help="nome do caso (padrão: nome do arquivo)")
+    uma.add_argument("--data-captura", help="AAAA-MM-DD da captura")
+    uma.add_argument("--url-captura", help="URL pedida (só caminho e consulta vão para o meta)")
+    uma.set_defaults(funcao=_cmd_reduzir)
+
+    todas = sub.add_parser("regerar", help="regera todas as fixtures do lote a partir de docs/")
+    todas.add_argument("--docs", help="pasta docs/plano (padrão: a do repositório)")
+    todas.add_argument("--saida", default=str(base / "olx"))
+    todas.add_argument("--raw", default=str(base / "raw"), help="tabela de ids (ignorada pelo git)")
+    todas.set_defaults(funcao=_cmd_regerar)
+    return ap.parse_args(argv)
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    logging.basicConfig(level=logging.INFO, format="%(message)s", stream=sys.stderr)
+    args = _argumentos(argv)
+    codigo: int = args.funcao(args)
+    return codigo
+
+
+def percorrer_strings(obj: Any, caminho: str = "$") -> Iterator[tuple[str, str]]:
+    """Todas as strings de uma árvore JSON, com o caminho (``$.a[0].b``) de cada uma."""
+    if isinstance(obj, str):
+        yield caminho, obj
+    elif isinstance(obj, Mapping):
+        for k, v in obj.items():
+            yield from percorrer_strings(v, f"{caminho}.{k}")
+    elif isinstance(obj, list):
+        for i, v in enumerate(obj):
+            yield from percorrer_strings(v, f"{caminho}[{i}]")
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

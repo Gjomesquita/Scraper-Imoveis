@@ -21,7 +21,7 @@ scraper-platform = { workspace = true }
 scraper-imoveis = { workspace = true }
 
 [dependency-groups]
-dev = ["pytest>=9.2", "pytest-asyncio>=1.5", "ruff>=0.17", "mypy>=2.4"]
+dev = ["pytest>=9.2", "pytest-asyncio>=1.5", "ruff>=0.17", "mypy>=2.4", "types-PyYAML>=6"]
 
 # ---------------------------------------------------------------- pytest
 [tool.pytest.ini_options]
