@@ -16,7 +16,7 @@ Outcome = Literal[
     "skipped_budget",
 ]
 
-#: Por que a run parou (D67). ``max_pages`` só aparece com a paginação (S5b).
+#: Por que a run (ou uma busca) parou (D67). ``max_pages`` só aparece com paginação (D81).
 StopReason = Literal["completed", "max_pages", "budget", "error", "breaker"]
 
 #: Desfechos de uma run que não chegou a processar nenhuma página (D66).
@@ -68,6 +68,32 @@ class PageResult:
     itens: int = 0
     erro: str | None = None
     tipo: str | None = None
+    #: Itens descartados por identidade repetida na run (D82).
+    duplicados: int = 0
+
+
+@dataclass
+class BuscaResult:
+    """Uma busca da run (D80): URL da 1ª página, páginas buscadas e por que parou.
+
+    ``itens`` conta os itens mantidos (depois dos pós-processadores) e ``duplicados`` os
+    descartados por identidade repetida (D82) nas páginas desta busca.
+    """
+
+    url: str
+    paginas: int = 0
+    itens: int = 0
+    duplicados: int = 0
+    stop_reason: StopReason = "completed"
+
+    def como_dict(self) -> dict[str, Any]:
+        return {
+            "url": self.url,
+            "paginas": self.paginas,
+            "itens": self.itens,
+            "duplicados": self.duplicados,
+            "stop_reason": self.stop_reason,
+        }
 
 
 @dataclass
@@ -99,6 +125,10 @@ class RunResult:
     espacamento: dict[str, float] = field(default_factory=dict)
     #: Uso e limites do orçamento; nulo sem ``Guard``.
     orcamento: dict[str, Any] | None = None
+    #: Itens descartados por identidade já vista na run (``identity`` da spec, D82).
+    duplicados: int = 0
+    #: Buscas montadas pelo bloco ``search`` (D80); vazia com ``--url``.
+    buscas: list[BuscaResult] = field(default_factory=list)
 
     @property
     def n_paginas(self) -> int:

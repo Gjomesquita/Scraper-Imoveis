@@ -6,6 +6,7 @@ reservadas a camadas superiores), que são aceitas e ignoradas.
 
 from __future__ import annotations
 
+import re
 from datetime import date
 from pathlib import Path
 from typing import Any, Literal
@@ -185,6 +186,73 @@ class ExpectSpec(_SpecModel):
     on_empty: Literal["error_unless_total_zero"] = "error_unless_total_zero"
 
 
+#: Conversões nomeadas de um valor de parâmetro para a URL (D78).
+#: ``str``: o valor como texto (``true``/``false`` para booleanos);
+#: ``cents_to_units_floor``/``cents_to_units_ceil``: inteiro em centésimos dividido por 100,
+#: arredondado para baixo/para cima (por exemplo centavos para reais).
+Conversao = Literal["str", "cents_to_units_floor", "cents_to_units_ceil"]
+
+#: Marcador ``{parametro}`` num segmento de caminho.
+MARCADOR = re.compile(r"\{([A-Za-z_][A-Za-z0-9_]*)\}")
+
+
+class QueryParamSpec(_SpecModel):
+    """Um parâmetro de consulta da URL: de qual parâmetro de busca vem e como é convertido."""
+
+    param: str
+    convert: Conversao = "str"
+
+
+class SearchSpec(_SpecModel):
+    """Bloco ``search`` (D78): como os parâmetros de busca viram URLs.
+
+    - ``base_url``: início da URL (padrão: o ``base_url`` da raiz da spec);
+    - ``path``: segmentos de caminho, cada um com texto literal e marcadores ``{parametro}``;
+      um segmento em que algum marcador não tem valor (ausente, nulo ou lista vazia) é omitido;
+    - ``maps``: por parâmetro, valor -> trecho de caminho (literal, pode ter ``/``); com mapa,
+      valor sem entrada é erro de uso; sem mapa, o valor entra como texto escapado;
+    - ``expand``: parâmetro de lista que gera uma busca por elemento (D80); lista vazia ou
+      ausente gera uma só busca, com os segmentos dele omitidos;
+    - ``query``: nome na URL -> ``QueryParamSpec``; valor ausente ou nulo não entra.
+    """
+
+    base_url: str | None = None
+    path: list[str] = Field(default_factory=list)
+    maps: dict[str, dict[str, str]] = Field(default_factory=dict)
+    expand: str | None = None
+    query: dict[str, QueryParamSpec] = Field(default_factory=dict)
+
+    def params_do_caminho(self) -> list[str]:
+        """Nomes dos parâmetros citados em ``path``, na ordem."""
+        return [m for seg in self.path for m in MARCADOR.findall(seg)]
+
+    @model_validator(mode="after")
+    def _referencias(self) -> SearchSpec:
+        no_caminho = set(self.params_do_caminho())
+        sem_uso = sorted(set(self.maps) - no_caminho)
+        if sem_uso:
+            raise ValueError(f"maps de parâmetros fora de path: {', '.join(sem_uso)}")
+        if self.expand is not None and self.expand not in no_caminho:
+            raise ValueError(f"expand {self.expand!r} não aparece em path")
+        for seg in self.path:
+            resto = MARCADOR.sub("", seg)
+            if "{" in resto or "}" in resto:
+                raise ValueError(f"segmento de path com marcador malformado: {seg!r}")
+        return self
+
+
+class PaginationSpec(_SpecModel):
+    """Bloco ``pagination`` (D81): parâmetro de página, valor da 1ª página e teto de páginas.
+
+    A 1ª página vai sem o parâmetro; a página ``n`` (contando de 1) leva
+    ``param = start + n - 1``. ``--max-pages`` no CLI sobrescreve ``max_pages``.
+    """
+
+    param: str
+    start: int = Field(default=1, ge=0)
+    max_pages: int = Field(default=3, ge=1)
+
+
 class SourceSpec(_SpecModel):
     """Spec completa de uma fonte."""
 
@@ -195,10 +263,32 @@ class SourceSpec(_SpecModel):
     robots_policy: Literal["strict", "ignore"] = "strict"
     last_verified: date | None = None
     fetch: FetchSpec = Field(default_factory=FetchSpec)
+    search: SearchSpec | None = None
+    pagination: PaginationSpec | None = None
+    #: Campo de ``fields`` que identifica o item na run (D82): repetidos são descartados.
+    identity: str | None = None
     extract: ExtractSpec
     expect: ExpectSpec = Field(default_factory=ExpectSpec)
     fields: dict[str, FieldSpec]
     attributes: AttributesSpec | None = None
+
+    @model_validator(mode="after")
+    def _coerencia_da_busca(self) -> SourceSpec:
+        if self.identity is not None and self.identity not in self.fields:
+            raise ValueError(f"identity {self.identity!r} não é um campo de fields")
+        if self.search is not None and (self.search.base_url or self.base_url) is None:
+            raise ValueError("search sem base_url (nem em search nem na raiz da spec)")
+        if self.pagination is not None and self.search is None:
+            raise ValueError("pagination exige o bloco search")
+        if (
+            self.search is not None
+            and self.pagination is not None
+            and self.pagination.param in self.search.query
+        ):
+            raise ValueError(
+                f"o parâmetro de página {self.pagination.param!r} também está em search.query"
+            )
+        return self
 
 
 def formata_erros_validacao(exc: ValidationError) -> str:

@@ -1,10 +1,10 @@
 """CLI do engine (M12): ``scraper-engine scrape`` (ou ``python -m scraper_engine scrape``).
 
-Uso (D54, D72)::
+Uso (D54, D72, D80, D81, D84)::
 
-    scraper-engine scrape --spec fonte.yaml --url URL [--url ...]
+    scraper-engine scrape --spec fonte.yaml (--url URL [--url ...] | --params OBJETO)
                           [--params '{"chave": "valor"} | @arquivo.json | -'] [--bruto]
-                          [--log-level INFO]
+                          [--max-pages N] [--debug-html PASTA] [--log-level INFO]
 
 - stdout: só JSONL (UTF-8, ``\\n``), um item por linha (``output.dumps_line``).
 - stderr: só JSON, uma linha por registro: os logs (``JsonFormatter``) e, ao fim de uma
@@ -14,8 +14,17 @@ Uso (D54, D72)::
   http(s) tem de estar nos hosts da spec (``guards.allowed_hosts`` ou o da ``base_url``).
 - Estado de saúde (disjuntor, espaçamento, orçamento por hora, robots.txt) só em memória do
   processo (D70).
-- ``--params`` (objeto JSON, ``@arquivo.json`` ou ``-`` para o stdin) vai só para os
-  pós-processadores.
+- ``--params`` (objeto JSON, ``@arquivo.json`` ou ``-`` para o stdin):
+  - com ``--url``: vai só para os pós-processadores, sem validação (D54, D80); as URLs são
+    buscadas como estão, sem paginação; ``--max-pages`` é ignorado com aviso;
+  - sem ``--url``: é validado pelo ``modelo_params`` da vertical (D78; erro é código 2), e
+    o objeto validado monta as buscas pelo bloco ``search`` da spec (uma por elemento do
+    parâmetro de ``expand``), paginadas pelo bloco ``pagination`` até ``--max-pages`` (ou
+    ``pagination.max_pages``), e também vai para os pós-processadores. As URLs montadas
+    passam pela mesma checagem de hosts; ``file://`` não pagina (D68). Com ``--bruto``, o
+    objeto monta as URLs sem validação (não há vertical).
+- ``--debug-html PASTA`` grava o corpo de cada página buscada em ``PASTA/pagina-NNN.html``
+  (D84); a pasta é criada se faltar, e o log avisa se ela não estiver ignorada pelo git.
 - A vertical vem do entry point com o nome do ``vertical:`` da spec (D55, ``verticais``);
   ``--bruto`` pula a vertical (sem pós-processadores nem schema).
 
@@ -31,6 +40,8 @@ import asyncio
 import json
 import logging
 import random
+import shutil
+import subprocess
 import sys
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
@@ -39,7 +50,8 @@ from pathlib import Path
 from typing import IO, Any, NoReturn
 from urllib.parse import urlsplit
 
-from scraper_engine.errors import SpecError, VerticalError
+from scraper_engine.busca import BuscaMontada, monta_buscas
+from scraper_engine.errors import ParamsError, SpecError, VerticalError
 from scraper_engine.fetch.arquivo import ArquivoFetcher
 from scraper_engine.fetch.base import Fetcher
 from scraper_engine.fetch.classificacao import hosts_permitidos
@@ -54,7 +66,7 @@ from scraper_engine.postprocess import PosProcessador
 from scraper_engine.result import Outcome, RunResult
 from scraper_engine.spec.models import SourceSpec, load_spec
 from scraper_engine.spec.vertical import VerticalSpec, load_vertical
-from scraper_engine.verticais import VerticalRegistrada, descobrir_vertical
+from scraper_engine.verticais import VerticalRegistrada, descobrir_vertical, valida_params
 
 log = logging.getLogger("scraper_engine.cli")
 
@@ -81,6 +93,31 @@ ESTADO_SAUDE = "memoria_do_processo"
 
 CarregarVertical = Callable[[str], VerticalRegistrada]
 
+#: Diz se a pasta está ignorada pelo git: ``True``/``False``, ou ``None`` se não deu para saber
+#: (git ausente, pasta fora de um repositório).
+VerificaIgnorado = Callable[[Path], bool | None]
+
+
+def pasta_ignorada_pelo_git(pasta: Path) -> bool | None:
+    """``git check-ignore`` sobre a pasta (D84). ``None`` sem git ou fora de repositório."""
+    git = shutil.which("git")
+    if git is None:
+        return None
+    try:
+        proc = subprocess.run(  # noqa: S603 (executável resolvido, argumentos fixos)
+            [git, "-C", str(pasta), "check-ignore", "-q", str(pasta.resolve())],
+            capture_output=True,
+            timeout=10,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if proc.returncode == 0:
+        return True
+    if proc.returncode == 1:
+        return False
+    return None
+
 
 class _ErroDeUso(Exception):
     """Erro antes da run (argumentos, spec, vertical, URL): sai com código 2."""
@@ -104,15 +141,30 @@ def _parser() -> argparse.ArgumentParser:
     scrape.add_argument("--spec", required=True, help="YAML da spec da fonte")
     scrape.add_argument(
         "--url",
-        required=True,
         action="append",
         dest="urls",
-        help="URL a buscar (repetível): file://, http:// ou https://",
+        default=None,
+        help="URL a buscar como está, sem paginação (repetível): file://, http:// ou https://",
     )
     scrape.add_argument(
         "--params",
         default=None,
-        help="objeto JSON para os pós-processadores da vertical, @arquivo.json ou '-' (stdin)",
+        help=(
+            "objeto JSON de parâmetros (@arquivo.json ou '-' para o stdin); sem --url, "
+            "monta as buscas pelo bloco search da spec"
+        ),
+    )
+    scrape.add_argument(
+        "--max-pages",
+        type=_inteiro_positivo,
+        default=None,
+        help="teto de páginas por busca (padrão: pagination.max_pages da spec)",
+    )
+    scrape.add_argument(
+        "--debug-html",
+        metavar="PASTA",
+        default=None,
+        help="grava o HTML de cada página buscada nesta pasta (fora do git: dados de terceiros)",
     )
     scrape.add_argument(
         "--bruto",
@@ -127,6 +179,16 @@ def _parser() -> argparse.ArgumentParser:
         help="nível dos logs no stderr (padrão INFO)",
     )
     return raiz
+
+
+def _inteiro_positivo(valor: str) -> int:
+    try:
+        n = int(valor)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"inteiro inválido: {valor!r}") from None
+    if n < 1:
+        raise argparse.ArgumentTypeError(f"deve ser >= 1: {valor!r}")
+    return n
 
 
 def _le_params(valor: str | None, stdin: IO[str]) -> dict[str, Any]:
@@ -203,11 +265,14 @@ def estatisticas(
                 "itens": p.itens,
                 "erro": p.erro,
                 "tipo": p.tipo,
+                "duplicados": p.duplicados,
             }
             for p in res.paginas
         ],
+        "buscas": [b.como_dict() for b in res.buscas],
         "itens_brutos": res.itens_brutos,
         "itens": len(res.itens),
+        "duplicados": res.duplicados,
         "total_anunciado": res.total_anunciado,
         "page_size": res.page_size,
         "descartados_por_motivo": res.descartados_por_motivo,
@@ -231,28 +296,95 @@ class _Injecao:
     fetcher_http: Fetcher | None = None
     relogio: Relogio | None = None
     rng: random.Random | None = None
+    verifica_ignorado: VerificaIgnorado = pasta_ignorada_pelo_git
+
+
+@dataclass
+class _Montagem:
+    """O que ``_monta_pipeline`` entrega a ``_scrape``."""
+
+    pipeline: Pipeline
+    curl: CurlCffiFetcher | None
+    urls: list[str]
+    buscas: list[BuscaMontada] | None
+    max_pages: int | None
+
+
+def _pasta_debug(valor: str, verifica_ignorado: VerificaIgnorado) -> Path:
+    pasta = Path(valor)
+    try:
+        pasta.mkdir(parents=True, exist_ok=True)
+    except OSError as exc:
+        raise _ErroDeUso(f"--debug-html: não foi possível criar {valor!r}: {exc}") from exc
+    ignorada = verifica_ignorado(pasta)
+    if ignorada is False:
+        log.warning(
+            "--debug-html: a pasta %s não está ignorada pelo git; o HTML tem dados de "
+            "terceiros e não deve ser versionado (D41, D84)",
+            pasta,
+        )
+    elif ignorada is None:
+        log.info("--debug-html: não foi possível saber se %s está ignorada pelo git", pasta)
+    return pasta
+
+
+def _monta_buscas(
+    spec: SourceSpec, params: dict[str, Any], registrada: VerticalRegistrada | None
+) -> tuple[dict[str, Any], list[BuscaMontada]]:
+    """Valida ``params`` pelo modelo da vertical (D78) e monta as buscas (D80)."""
+    if spec.search is None:
+        raise _ErroDeUso(f"a spec da fonte {spec.source!r} não tem bloco search: use --url")
+    if registrada is not None and registrada.modelo_params is not None:
+        params = valida_params(registrada.modelo_params, params)
+    elif registrada is not None:
+        log.warning(
+            "a vertical %r não registra modelo de parâmetros: --params não validado",
+            spec.vertical,
+        )
+    buscas = monta_buscas(spec, params)
+    for b in buscas:
+        if not _eh_http(b.url):
+            raise _ErroDeUso(f"busca {b.url!r}: só http(s) pagina (D68); use --url com file://")
+    return params, buscas
 
 
 def _monta_pipeline(
     args: argparse.Namespace,
-    params: dict[str, Any],
+    params: dict[str, Any] | None,
     carregar_vertical: CarregarVertical,
     injecao: _Injecao,
-) -> tuple[Pipeline, CurlCffiFetcher | None]:
+) -> _Montagem:
     spec = load_spec(args.spec)
-    _valida_urls(args.urls, spec)
+    urls: list[str] = list(args.urls or [])
+    if urls:
+        _valida_urls(urls, spec)
+        if args.max_pages is not None:
+            log.warning("--max-pages ignorado: com --url não há paginação (D80)")
+    elif params is None:
+        raise _ErroDeUso("informe --url ou --params (sem --url, as buscas vêm de --params)")
     posprocessadores: Sequence[PosProcessador] = ()
     vertical: VerticalSpec | None = None
+    registrada: VerticalRegistrada | None = None
     if args.bruto:
-        if params:
+        if params and urls:
             log.warning("--bruto: --params ignorado (só os pós-processadores o usam)")
     else:
         registrada = carregar_vertical(spec.vertical)
         vertical = load_vertical(registrada.vertical_yaml)
         posprocessadores = registrada.posprocessadores
+    buscas: list[BuscaMontada] | None = None
+    if not urls:
+        params, buscas = _monta_buscas(spec, params or {}, registrada)
+        urls = [b.url for b in buscas]
+        _valida_urls(urls, spec)
+    debug_html = (
+        _pasta_debug(args.debug_html, injecao.verifica_ignorado)
+        if args.debug_html is not None
+        else None
+    )
     guard: Guard | None = None
     curl: CurlCffiFetcher | None = None
-    if any(_eh_http(u) for u in args.urls):
+    if any(_eh_http(u) for u in urls):
         fetcher_http = injecao.fetcher_http
         if fetcher_http is None:
             curl = CurlCffiFetcher(
@@ -274,18 +406,19 @@ def _monta_pipeline(
         vertical=vertical,
         params=params,
         guard=guard,
+        debug_html=debug_html,
     )
-    return pipeline, curl
+    return _Montagem(pipeline, curl, urls, buscas, args.max_pages)
 
 
-async def _executa(
-    pipeline: Pipeline, urls: Sequence[str], curl: CurlCffiFetcher | None
-) -> RunResult:
+async def _executa(m: _Montagem) -> RunResult:
     try:
-        return await pipeline.run(urls)
+        if m.buscas is not None:
+            return await m.pipeline.run_buscas(m.buscas, m.max_pages)
+        return await m.pipeline.run(m.urls)
     finally:
-        if curl is not None:
-            await curl.fechar()
+        if m.curl is not None:
+            await m.curl.fechar()
 
 
 def _scrape(
@@ -297,14 +430,15 @@ def _scrape(
     injecao: _Injecao,
 ) -> int:
     try:
-        params = _le_params(args.params, stdin)
-        pipeline, curl = _monta_pipeline(args, params, carregar_vertical, injecao)
-    except (_ErroDeUso, SpecError, VerticalError) as exc:
+        params = _le_params(args.params, stdin) if args.params is not None else None
+        montagem = _monta_pipeline(args, params, carregar_vertical, injecao)
+    except (_ErroDeUso, SpecError, VerticalError, ParamsError) as exc:
         log.error("%s", exc)
         return SAIDA_FALHA
+    pipeline = montagem.pipeline
 
     try:
-        res = asyncio.run(_executa(pipeline, args.urls, curl))
+        res = asyncio.run(_executa(montagem))
     except Exception:
         log.exception("falha inesperada durante a run")
         return SAIDA_FALHA
@@ -336,11 +470,13 @@ def main(
     fetcher_http: Fetcher | None = None,
     relogio: Relogio | None = None,
     rng: random.Random | None = None,
+    verifica_ignorado: VerificaIgnorado = pasta_ignorada_pelo_git,
 ) -> int:
     """Roda o CLI e devolve o código de saída (não chama ``sys.exit``).
 
     Os fluxos, o carregador de vertical, o fetcher http(s) (no lugar do ``CurlCffiFetcher``),
-    o relógio e o gerador do jitter do ``Guard`` são injetáveis para testes em processo.
+    o relógio, o gerador do jitter do ``Guard`` e a verificação de pasta ignorada pelo git
+    (``--debug-html``) são injetáveis para testes em processo.
     Durante a chamada, o logger raiz escreve JSON no ``stderr`` (inclusive os logs das
     verticais); o handler é removido ao final.
     """
@@ -361,7 +497,12 @@ def main(
             log.error("%s", exc)
             return SAIDA_FALHA
         raiz.setLevel(args.log_level)
-        injecao = _Injecao(fetcher_http=fetcher_http, relogio=relogio, rng=rng)
+        injecao = _Injecao(
+            fetcher_http=fetcher_http,
+            relogio=relogio,
+            rng=rng,
+            verifica_ignorado=verifica_ignorado,
+        )
         return _scrape(args, saida, erro, entrada, carregar_vertical, injecao)
     finally:
         raiz.removeHandler(handler)

@@ -19,3 +19,8 @@ class NormalizationError(EngineError, ValueError):
 
 class VerticalError(EngineError):
     """Vertical não instalada, registrada mais de uma vez ou com registro inválido."""
+
+
+class ParamsError(EngineError, ValueError):
+    """Parâmetros de busca inválidos para o modelo da vertical ou sem como montar a URL
+    pelo bloco ``search`` da spec (no CLI, erro de uso: código 2)."""

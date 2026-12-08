@@ -5,9 +5,22 @@ por entry point injetado ou por um ``*.dist-info`` temporário no ``PYTHONPATH``
 """
 
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
+from pydantic import BaseModel, ConfigDict, Field
 from scraper_engine import ContextoPos, Descartar, VerticalRegistrada
+
+
+class ParamsLivros(BaseModel):
+    """Modelo de parâmetros de busca da vertical de brinquedo (D78)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    genero: Literal["ficcao", "tecnico"]
+    formatos: list[Literal["brochura", "capa_dura", "ebook"]] = Field(default_factory=list)
+    autor: str | None = None
+    preco_min_cent: int | None = Field(default=None, ge=0)
+    preco_max_cent: int | None = Field(default=None, ge=0)
 
 
 def centavos_por_pagina(item: dict[str, Any], ctx: ContextoPos) -> dict[str, Any]:
@@ -28,4 +41,5 @@ def filtrar_autor(item: dict[str, Any], ctx: ContextoPos) -> dict[str, Any]:
 VERTICAL = VerticalRegistrada(
     vertical_yaml=Path(__file__).with_name("livros.vertical.yaml"),
     posprocessadores=(centavos_por_pagina, filtrar_autor),
+    modelo_params=ParamsLivros,
 )
