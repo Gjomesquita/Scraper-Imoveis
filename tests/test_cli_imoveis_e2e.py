@@ -67,3 +67,30 @@ def test_cli_recusa_http_fora_do_host_da_spec() -> None:
     proc = scrape("--url", "https://fixture.invalid/pagina")
     assert proc.returncode == 2
     assert proc.stdout == b""
+
+
+# ------------------------------------------------------------ S5b: busca por --params, sem --url
+# Sem rede. Os testes em subprocesso só cobrem erros de uso: o CLI recusa os parâmetros antes de
+# criar o fetcher (nenhuma requisição). O fluxo completo roda em processo, com o fetcher http
+# injetado (FakeFetcher), relógio falso e o CurlCffiFetcher trocado por um que falha.
+
+
+@pytest.mark.parametrize(
+    ("params", "trecho"),
+    [
+        ({"finalidade": "venda", "uf": "SP", "tipos": ["terreno"]}, "D79"),
+        ({"finalidade": "aluguel", "uf": "SP", "tipos": ["comercial"]}, "D79"),
+        ({"finalidade": "aluguel"}, "uf"),
+        ({"uf": "SP"}, "finalidade"),
+        ({"finalidade": "venda", "uf": "SP", "preco_min_cent": "1500"}, "preco_min_cent"),
+        ({"finalidade": "venda", "uf": "XX"}, "não tem caminho"),
+    ],
+)
+def test_cli_params_invalidos_saem_2_sem_requisicao(params: dict[str, object], trecho: str) -> None:
+    proc = scrape("--params", json.dumps(params))
+    assert proc.returncode == 2
+    assert proc.stdout == b""
+    registros = linhas_json(proc.stderr)
+    erros = [str(r.get("mensagem")) for r in registros if r.get("nivel") == "ERROR"]
+    assert any(trecho in m for m in erros), erros
+    assert not any(r.get("tipo") == "estatisticas" for r in registros)

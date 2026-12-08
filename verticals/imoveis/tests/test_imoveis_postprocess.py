@@ -23,6 +23,7 @@ from scraper_imoveis.postprocess import (
     definir_finalidade,
     filtrar_finalidade,
     filtrar_localizacao,
+    filtrar_minimos,
     mover_sem_coluna,
     normalizar_nome,
 )
@@ -239,6 +240,58 @@ def test_sem_params_nada_e_filtrado() -> None:
 # --- mover_sem_coluna (D39) ---
 
 
+def com_atributos(**atributos: Any) -> dict[str, Any]:
+    i = item()
+    i["atributos"] = {**i["atributos"], **atributos}
+    return i
+
+
+@pytest.mark.parametrize(
+    ("param", "atributo", "nome"),
+    [
+        ("quartos_min", "quartos", "quartos"),
+        ("area_min_m2", "area_m2", "area"),
+        ("vagas_min", "vagas", "vagas"),
+    ],
+)
+def test_minimo_descarta_abaixo_e_mantem_igual_ou_acima(
+    param: str, atributo: str, nome: str
+) -> None:
+    """D79: quartos, área e vagas mínimos são filtro depois da extração (>=)."""
+    c = ctx(**{param: 2})
+    with pytest.raises(Descartar) as exc:
+        filtrar_minimos(com_atributos(**{atributo: 1}), c)
+    assert exc.value.motivo == f"{nome}_abaixo_do_minimo"
+    for valor in (2, 3):
+        i = com_atributos(**{atributo: valor})
+        assert filtrar_minimos(i, c) == i
+
+
+@pytest.mark.parametrize(
+    ("param", "nome"), [("quartos_min", "quartos"), ("area_min_m2", "area"), ("vagas_min", "vagas")]
+)
+def test_minimo_descarta_item_sem_o_atributo(param: str, nome: str) -> None:
+    """Como o filtro de cidade (D50): sem o valor, o item não prova que atende ao mínimo."""
+    with pytest.raises(Descartar) as exc:
+        filtrar_minimos(item(), ctx(**{param: 0}))
+    assert exc.value.motivo == f"sem_{nome}"
+
+
+def test_minimo_de_area_com_fracao_e_sem_params_nada_e_filtrado() -> None:
+    i = com_atributos(quartos=None, area_m2=45.5, vagas=None)
+    assert filtrar_minimos(i, ctx(area_min_m2=45.5)) == i
+    with pytest.raises(Descartar, match="area_abaixo_do_minimo"):
+        filtrar_minimos(i, ctx(area_min_m2=45.6))
+    assert filtrar_minimos(i, ctx()) == i
+    assert filtrar_minimos(i, ctx(quartos_min=None)) == i
+
+
+def test_minimos_sao_conferidos_em_ordem() -> None:
+    i = com_atributos(quartos=1, area_m2=10.0, vagas=0)
+    with pytest.raises(Descartar, match="quartos_abaixo_do_minimo"):
+        filtrar_minimos(i, ctx(quartos_min=2, area_min_m2=50, vagas_min=1))
+
+
 def test_campos_sem_coluna_vao_para_o_fim_de_atributos_sem_mudar_o_valor() -> None:
     entrada = item(categoria=None)
     saida = mover_sem_coluna(entrada, ctx())
@@ -272,6 +325,7 @@ def test_ordem_dos_posprocessadores() -> None:
         definir_finalidade,
         filtrar_finalidade,
         filtrar_localizacao,
+        filtrar_minimos,
         calcular_total_mensal,
         mover_sem_coluna,
     )

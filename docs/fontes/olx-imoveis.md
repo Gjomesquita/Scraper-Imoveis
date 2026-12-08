@@ -11,6 +11,10 @@ Registro por fonte previsto no plano de bootstrap (`docs/plano/05-estudo-portar-
 | `base_url` | `https://www.olx.com.br/imoveis` |
 | Extrator | `rsc_json` sobre `self.__next_f.push` (array `ads`; total em `totalOfAds`, página em `pageSize`) |
 | Última verificação ao vivo (`last_verified`) | 2026-12-03 (PoC-1 e PoC-3) |
+| Parâmetros de busca | `ParamsImoveis` (`verticals/imoveis/src/scraper_imoveis/params.py`, D77) |
+| URL de busca | `/imoveis/{venda|aluguel}[/{apartamentos|casas}]/estado-{uf}?ps=&pe=`, preço em reais (D78, D79) |
+| Paginação | `o=n` a partir da página 2; `max_pages` 3 por padrão (D81) |
+| Identidade | `codigo_na_fonte` (`listId`), deduplicada na run (D82) |
 
 ## Decisões que valem para esta fonte
 
@@ -21,6 +25,7 @@ Registro por fonte previsto no plano de bootstrap (`docs/plano/05-estudo-portar-
 - **Dados só dos campos estruturados**; o título nunca é fonte de preço ou atributo (D18).
 - **Localização:** o payload só conhece o estado; cidade e bairro são filtrados depois da extração (D20, D50).
 - **Fixtures** reduzidas e anonimizadas (D41), geradas por `scripts/reduzir_fixture.py` (D45).
+- **Busca** (D77 a D82): na URL só vão finalidade, tipo (apartamentos e casas), UF, faixa de preço e página. Quartos, área, vagas, cidade e bairro são filtrados depois da extração. Terreno e comercial são recusados até a rodada R3/R4. Sem ordenação. A conferência da página servida está adiada (D83).
 
 ## Histórico de requisições reais
 
@@ -34,6 +39,8 @@ Nenhuma outra requisição foi feita desde então. Toda nova rodada precisa de a
 ## Pendências que só uma requisição real resolve
 
 Do estudo S1 (`docs/plano/02-estudo-olx-localizacao-e-categorias.md`, R1 a R7): nível cidade e região, payload de terrenos (1100) e de comércio (1120), teto de paginação (`o=101`), fim da lista em resultado pequeno, falha silenciosa para slug inventado. Do estudo S2: latência (base de `slow_after_s`) e tamanho da página de desafio (base de `min_bytes`).
+
+Da S5b: o caminho `estado-{uf}` nas UFs além de SP, RJ, PR, BA, CE e SC; `apartamentos`/`casas` combinados com `ps`/`pe` e com `o`; se `pe` é inclusivo; o tamanho real das páginas para calibrar `min_bytes` e `min_items`.
 
 Sem requisição automatizada, o autor pode copiar do navegador: a URL com bairro selecionado e a URL com ordenação "Mais recentes".
 

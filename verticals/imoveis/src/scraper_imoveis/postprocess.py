@@ -7,10 +7,14 @@ NOVO (não altera o de entrada) ou levanta ``Descartar(motivo)``. O engine conta
 Ordem (``POSPROCESSADORES``):
 
 1. ``definir_finalidade``: precisa vir antes de tudo que usa ``finalidade`` ou os preços.
-2. ``filtrar_finalidade`` e 3. ``filtrar_localizacao``: descartam cedo, antes do cálculo.
-4. ``calcular_total_mensal``: só para os itens que sobraram.
-5. ``mover_sem_coluna``: por último, porque os anteriores ainda leem ``categoria_id`` no nível
+2. ``filtrar_finalidade``, 3. ``filtrar_localizacao`` e 4. ``filtrar_minimos``: descartam
+   cedo, antes do cálculo.
+5. ``calcular_total_mensal``: só para os itens que sobraram.
+6. ``mover_sem_coluna``: por último, porque os anteriores ainda leem ``categoria_id`` no nível
    de cima.
+
+Os filtros leem os parâmetros de busca (``ContextoPos.params``): sem ``--url``, já validados por
+``ParamsImoveis`` (``params.py``, D77/D78); com ``--url``, como vieram (D54/D80).
 
 Nomes: os campos do item são os nomes das colunas de ``anuncio`` e ``oferta``
 (``docs/plano/07-dicionario-de-dados.md``, 4.4 e 4.5). Campo da spec sem coluna própria vai para
@@ -162,6 +166,35 @@ def filtrar_localizacao(item: Item, ctx: ContextoPos) -> Item:
     return dict(item)
 
 
+#: D79: mínimos que a URL ainda não carrega, filtrados depois da extração.
+#: Parâmetro -> (atributo do item, sufixo do motivo de descarte).
+MINIMOS: Mapping[str, tuple[str, str]] = {
+    "quartos_min": ("quartos", "quartos"),
+    "area_min_m2": ("area_m2", "area"),
+    "vagas_min": ("vagas", "vagas"),
+}
+
+
+def filtrar_minimos(item: Item, ctx: ContextoPos) -> Item:
+    """D79: ``quartos_min``, ``area_min_m2`` e ``vagas_min`` como filtro depois da extração.
+
+    Compara com ``atributos.quartos``, ``atributos.area_m2`` e ``atributos.vagas`` (``>=``).
+    Como no filtro de cidade (D50), item sem o atributo (nulo ou ausente) é descartado quando o
+    mínimo correspondente existe: ``sem_<x>``; abaixo do mínimo: ``<x>_abaixo_do_minimo``.
+    """
+    atributos = item.get("atributos") or {}
+    for param, (atributo, nome) in MINIMOS.items():
+        minimo = ctx.params.get(param)
+        if minimo is None:
+            continue
+        valor = atributos.get(atributo)
+        if valor is None:
+            raise Descartar(f"sem_{nome}")
+        if float(valor) < float(minimo):
+            raise Descartar(f"{nome}_abaixo_do_minimo")
+    return dict(item)
+
+
 def mover_sem_coluna(item: Item, ctx: ContextoPos) -> Item:
     """D39: move os ``CAMPOS_SEM_COLUNA`` do nível de cima para o fim de ``atributos``.
 
@@ -179,6 +212,7 @@ POSPROCESSADORES: tuple[PosProcessador, ...] = (
     definir_finalidade,
     filtrar_finalidade,
     filtrar_localizacao,
+    filtrar_minimos,
     calcular_total_mensal,
     mover_sem_coluna,
 )

@@ -17,8 +17,76 @@ fetch:
     allowed_path_prefixes: ["/imoveis/"]   # aceita o redirect sao-paulo-e-regiao -> estado-sp
     min_bytes: 200000          # ~20% do tamanho real das páginas (cerca de 1 MB); não vale para file:// (D68)
 
+# D78/D79: como os parâmetros de busca (ParamsImoveis da vertical, D77) viram URLs.
+# Marcação do estudo S1 (docs/plano/02-estudo-olx-localizacao-e-categorias.md):
+# [V] verificado nas fixtures/PoCs; [NV] não verificado.
+# Só vão para a URL categoria (finalidade), tipo, UF, faixa de preço e página (D79); quartos,
+# área, vagas, cidade e bairro são filtrados depois da extração pela vertical (D20, D50, D79).
+# Sem ordenação (D79: `sp` x `sf` [NV]). Conferência da página servida adiada (D83).
+# Exemplo: {"finalidade": "aluguel", "uf": "SP", "tipos": ["apartamento"],
+#           "preco_min_cent": 150000, "preco_max_cent": 400000}
+#   -> https://www.olx.com.br/imoveis/aluguel/apartamentos/estado-sp?ps=1500&pe=4000
+search:
+  # base_url: a da raiz (https://www.olx.com.br/imoveis).
+  # Caminho /imoveis/{venda|aluguel}[/{apartamentos|casas}]/estado-{uf} [V] (S1 1.3, 2.1, 2.2;
+  # PoC-3 pediu venda geral, venda/apartamentos, venda/casas e aluguel/apartamentos).
+  path: ["{finalidade}", "{tipos}", "estado-{uf}"]
+  maps:
+    finalidade: { venda: venda, aluguel: aluguel }      # [V] 1001 imoveis/venda, 1002 imoveis/aluguel (S1 2.1)
+    # [V] friendlyPath de realestatetype 1020/1040, em venda e aluguel (S1 2.2). Sem tipo, a
+    # categoria inteira (D80). terreno e comercial são recusados pelo modelo (D79); "outro" não
+    # tem caminho e o engine recusa.
+    tipos: { apartamento: apartamentos, casa: casas }
+    # D23: UF em maiúsculas nos parâmetros (como a coluna `uf`); na URL, `estado-{uf}` em
+    # minúsculas. Formato [V] (S1 1.3: estado-sp requisitado; estado-rj, estado-pr, estado-ba,
+    # estado-ce, estado-sc nos links do rodapé); as demais UFs seguem o mesmo padrão [NV].
+    uf:
+      AC: ac
+      AL: al
+      AM: am
+      AP: ap
+      BA: ba
+      CE: ce
+      DF: df
+      ES: es
+      GO: go
+      MA: ma
+      MG: mg
+      MS: ms
+      MT: mt
+      PA: pa
+      PB: pb
+      PE: pe
+      PI: pi
+      PR: pr
+      RJ: rj
+      RN: rn
+      RO: ro
+      RR: rr
+      RS: rs
+      SC: sc
+      SE: se
+      SP: sp
+      TO: to
+  expand: tipos                # D80: uma busca por tipo pedido
+  query:
+    # [V] ps/pe em reais inteiros (PoC-1 caso C: ps=1500&pe=4000, filters.price={min,max});
+    # centavos -> reais arredondando para fora da faixa (D36): o mínimo para baixo, o máximo para cima.
+    ps: { param: preco_min_cent, convert: cents_to_units_floor }
+    pe: { param: preco_max_cent, convert: cents_to_units_ceil }
+
+# D81: a 1ª página vai sem `o`; a página n leva o=n [V] (PoC-1: A sem `o` = pageIndex 1; D com
+# o=2 = pageIndex 2). Teto: max_pages do engine (3, D81) ou --max-pages; o teto de 100 do
+# paginador da OLX é [V] no HTML e [NV] no comportamento (S1 5.2, R5).
+pagination:
+  param: o
+  start: 1
+
+# D82: identidade na run = listId [V] (S1 3.4); repetidos entre páginas (janela deslizante) são descartados.
+identity: codigo_na_fonte
+
 expect:
-  min_items: 20                # página 1; abaixo disso, aviso below_min (não muda o código de saída, D66)
+  min_items: 20               # página 1; abaixo disso, aviso below_min (não muda o código de saída, D66)
   min_valid_ratio: 0.5         # S2-5; observado 0,88 nas fixtures
 
 extract:
