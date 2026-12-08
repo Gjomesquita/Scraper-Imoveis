@@ -195,6 +195,36 @@ def filtrar_minimos(item: Item, ctx: ContextoPos) -> Item:
     return dict(item)
 
 
+def filtrar_preco_e_tipo(item: Item, ctx: ContextoPos) -> Item:
+    """D85: faixa de preço e tipos também depois da extração.
+
+    Cobre a diferença de arredondamento de ``ps``/``pe`` (reais inteiros) e as runs com
+    ``--url``, em que a URL não carrega os parâmetros. O preço comparado é o da finalidade do
+    item (``preco_venda_cent`` ou ``preco_aluguel_cent``). Com faixa pedida, item sem preço é
+    descartado (``sem_preco``), como na D50; com tipos pedidos, item sem tipo é ``sem_tipo``.
+    """
+    mn = ctx.params.get("preco_min_cent")
+    mx = ctx.params.get("preco_max_cent")
+    if mn is not None or mx is not None:
+        preco = item.get("preco_venda_cent")
+        if preco is None:
+            preco = item.get("preco_aluguel_cent")
+        if preco is None:
+            raise Descartar("sem_preco")
+        if mn is not None and preco < mn:
+            raise Descartar("preco_abaixo_do_minimo")
+        if mx is not None and preco > mx:
+            raise Descartar("preco_acima_do_maximo")
+    tipos = ctx.params.get("tipos")
+    if tipos:
+        tipo = (item.get("atributos") or {}).get("tipo_imovel")
+        if tipo is None:
+            raise Descartar("sem_tipo")
+        if tipo not in tipos:
+            raise Descartar("tipo_diferente")
+    return dict(item)
+
+
 def mover_sem_coluna(item: Item, ctx: ContextoPos) -> Item:
     """D39: move os ``CAMPOS_SEM_COLUNA`` do nível de cima para o fim de ``atributos``.
 
@@ -213,6 +243,7 @@ POSPROCESSADORES: tuple[PosProcessador, ...] = (
     filtrar_finalidade,
     filtrar_localizacao,
     filtrar_minimos,
+    filtrar_preco_e_tipo,
     calcular_total_mensal,
     mover_sem_coluna,
 )

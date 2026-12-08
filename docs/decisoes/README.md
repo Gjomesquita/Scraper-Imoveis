@@ -85,3 +85,5 @@ As quatro que o plano de bootstrap exige antes do código, todas já decididas:
 | D82 | [Identidade do item na run e páginas repetidas](0082-identidade-entre-paginas.md) | Decidido |
 | D83 | [Conferência de página pedida adiada](0083-conferencia-de-pagina-adiada.md) | Decidido |
 | D84 | [`--debug-html` exige pasta explícita](0084-debug-html.md) | Decidido |
+| D85 | [Parâmetros e filtros de imóveis após a S5b](0085-parametros-e-filtros-da-s5b.md) | Decidido |
+| D86 | [Nomes de avisos e motivos de descarte da S5b](0086-nomes-de-avisos-e-motivos-da-s5b.md) | Decidido |

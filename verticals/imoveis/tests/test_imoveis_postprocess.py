@@ -24,6 +24,7 @@ from scraper_imoveis.postprocess import (
     filtrar_finalidade,
     filtrar_localizacao,
     filtrar_minimos,
+    filtrar_preco_e_tipo,
     mover_sem_coluna,
     normalizar_nome,
 )
@@ -326,6 +327,45 @@ def test_ordem_dos_posprocessadores() -> None:
         filtrar_finalidade,
         filtrar_localizacao,
         filtrar_minimos,
+        filtrar_preco_e_tipo,
         calcular_total_mensal,
         mover_sem_coluna,
     )
+
+
+# D85: faixa de preço e tipos depois da extração.
+def _ctx_pt(**params: Any) -> ContextoPos:
+    return ContextoPos(params=params, fonte="olx-imoveis", vertical="imoveis")
+
+
+def _item_pt(preco_aluguel: int | None, tipo: str | None) -> dict[str, Any]:
+    return {
+        "preco_venda_cent": None,
+        "preco_aluguel_cent": preco_aluguel,
+        "atributos": {"tipo_imovel": tipo},
+    }
+
+
+@pytest.mark.parametrize(
+    ("item", "params", "motivo"),
+    [
+        (_item_pt(None, "casa"), {"preco_min_cent": 1}, "sem_preco"),
+        (_item_pt(99, "casa"), {"preco_min_cent": 100}, "preco_abaixo_do_minimo"),
+        (_item_pt(201, "casa"), {"preco_max_cent": 200}, "preco_acima_do_maximo"),
+        (_item_pt(150, None), {"tipos": ["casa"]}, "sem_tipo"),
+        (_item_pt(150, "apartamento"), {"tipos": ["casa"]}, "tipo_diferente"),
+    ],
+)
+def test_filtrar_preco_e_tipo_descarta(
+    item: dict[str, Any], params: dict[str, Any], motivo: str
+) -> None:
+    with pytest.raises(Descartar) as exc:
+        filtrar_preco_e_tipo(item, _ctx_pt(**params))
+    assert exc.value.motivo == motivo
+
+
+def test_filtrar_preco_e_tipo_mantem_dentro_da_faixa_e_do_tipo() -> None:
+    item = _item_pt(150, "casa")
+    params = {"preco_min_cent": 150, "preco_max_cent": 150, "tipos": ["casa"]}
+    assert filtrar_preco_e_tipo(item, _ctx_pt(**params)) == item
+    assert filtrar_preco_e_tipo(item, _ctx_pt()) == item

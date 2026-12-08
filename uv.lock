@@ -787,11 +787,15 @@ name = "scraper-imoveis"
 version = "0.1.0"
 source = { editable = "verticals/imoveis" }
 dependencies = [
+    { name = "pydantic" },
     { name = "scraper-engine" },
 ]
 
 [package.metadata]
-requires-dist = [{ name = "scraper-engine", editable = "engine" }]
+requires-dist = [
+    { name = "pydantic", specifier = ">=2.14,<3" },
+    { name = "scraper-engine", editable = "engine" },
+]
 
 [[package]]
 name = "scraper-platform"

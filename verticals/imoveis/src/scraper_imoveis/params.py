@@ -32,8 +32,16 @@ Finalidade = Literal["venda", "aluguel"]
 #: Valores de ``tipo_imovel`` (D37, enum do ``vertical.yaml``).
 TipoImovel = Literal["apartamento", "casa", "terreno", "comercial", "outro"]
 
+#: Tipos aceitos na busca (D79, D85): só os que têm caminho verificado na fonte.
+TIPOS_ACEITOS: tuple[str, ...] = ("apartamento", "casa")
+
 #: Tipos recusados na S5b: categorias irmãs da OLX com payload não verificado (D79, S1 2.4).
 TIPOS_RECUSADOS: tuple[str, ...] = ("terreno", "comercial")
+
+#: As 27 UFs do Brasil (D23, D85).
+UFS: frozenset[str] = frozenset(
+    "AC AL AM AP BA CE DF ES GO MA MG MS MT PA PB PE PI PR RJ RN RO RR RS SC SE SP TO".split()
+)
 
 _UF = re.compile(r"^[A-Z]{2}$")
 
@@ -67,6 +75,8 @@ class ParamsImoveis(BaseModel):
         uf = valor.strip().upper()
         if not _UF.match(uf):
             raise ValueError(f"uf deve ter duas letras (ex.: SP), recebeu {valor!r}")
+        if uf not in UFS:
+            raise ValueError(f"uf {uf!r} não é uma das 27 UFs do Brasil")
         return uf
 
     @field_validator("tipos")
@@ -77,6 +87,11 @@ class ParamsImoveis(BaseModel):
             raise ValueError(
                 f"tipo {', '.join(recusados)} ainda não é aceito na busca: a categoria da "
                 "fonte não foi verificada (D79); use apartamento ou casa"
+            )
+        outros = [t for t in tipos if t not in TIPOS_ACEITOS]
+        if outros:
+            raise ValueError(
+                f"tipo {', '.join(outros)} não tem busca própria (D85); use apartamento ou casa"
             )
         return tipos
 

@@ -139,11 +139,9 @@ def test_paginas_seguintes_levam_o() -> None:
 @pytest.mark.parametrize(
     ("params", "trecho"),
     [
-        ({"finalidade": "venda", "uf": "XX"}, "'XX' de 'uf' não tem caminho"),
-        (
-            {"finalidade": "venda", "uf": "SP", "tipos": ["outro"]},
-            "'outro' de 'tipos' não tem caminho",
-        ),
+        # D85: o modelo recusa antes de a spec procurar o caminho.
+        ({"finalidade": "venda", "uf": "XX"}, "27 UFs"),
+        ({"finalidade": "venda", "uf": "SP", "tipos": ["outro"]}, "não tem busca própria"),
     ],
 )
 def test_valor_sem_caminho_na_spec_e_erro_de_uso(params: dict[str, Any], trecho: str) -> None:
@@ -372,7 +370,10 @@ def test_uma_busca_por_tipo_e_falha_de_pagina_encerra_so_a_sua_busca() -> None:
     assert [b.como_dict()["stop_reason"] for b in res.buscas] == ["error", "completed"]
     assert (res.outcome, res.stop_reason) == ("partial", "error")
     assert res.duplicados == 5
-    assert len(res.itens) == 50
+    # D85: o filtro de tipo depois da extração tira o único item da página completa de aluguel
+    # que não traz `real_estate_type` (sem tipo, como sem cidade na D50).
+    assert res.descartados_por_motivo.get("pos:sem_tipo") == 1
+    assert len(res.itens) == 49
 
 
 def test_buscas_com_o_mesmo_conjunto_geram_identical_result_set() -> None:

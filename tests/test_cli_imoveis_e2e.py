@@ -83,7 +83,7 @@ def test_cli_recusa_http_fora_do_host_da_spec() -> None:
         ({"finalidade": "aluguel"}, "uf"),
         ({"uf": "SP"}, "finalidade"),
         ({"finalidade": "venda", "uf": "SP", "preco_min_cent": "1500"}, "preco_min_cent"),
-        ({"finalidade": "venda", "uf": "XX"}, "não tem caminho"),
+        ({"finalidade": "venda", "uf": "XX"}, "27 UFs"),
     ],
 )
 def test_cli_params_invalidos_saem_2_sem_requisicao(params: dict[str, object], trecho: str) -> None:
