@@ -33,8 +33,28 @@ Registro por fonte previsto no plano de bootstrap (`docs/plano/05-estudo-portar-
 | --- | --- | --- | --- |
 | 2026-12-03 | PoC-1 (aluguel, SP) | 4 | Todas HTTP 200, espaçadas de 7 a 11 s |
 | 2026-12-03 | PoC-3 (venda e aluguel, casas e apartamentos) | 5 | Todas HTTP 200; `/venda/terrenos/` devolveu a venda geral; `sao-paulo-e-regiao` redirecionado para o estado |
+| 2026-12-10 | Verificação ao vivo com o motor (`scraper-engine scrape`), autorizada pelo autor | 9 | Todas HTTP 200, sem bloqueio; espera entre requisições de 7,5 a 10,2 s; ver "Verificação de 2026-12-10" |
 
-Nenhuma outra requisição foi feita desde então. Toda nova rodada precisa de autorização expressa do autor e entra nesta tabela.
+Nenhuma outra requisição foi feita além das listadas. Toda nova rodada precisa de autorização expressa do autor e entra nesta tabela.
+
+## Verificação de 2026-12-10
+
+Feita com o motor (`curl_cffi` 0.17.0, `chrome110`, `robots_policy: ignore`), do IP do autor. HTML bruto em `verticals/imoveis/tests/fixtures/raw/live-2026-12-10/` (fora do git).
+
+| # | Requisição | Resultado |
+| --- | --- | --- |
+| 1 | `/imoveis/aluguel/apartamentos/estado-sp` | 200, 1,0 MB, 852 ms; 57 brutos, 50 itens, 7 slots; `totalOfAds` 256.289 |
+| 2–3 | mesma busca com `?ps=1500&pe=4000` e `&o=2` (params, `--max-pages 2`) | 200 e 200; `pe` é **inclusivo** (4 itens a R$ 4.000); página 2 com `pageIndex` 2; 7 repetidos entre as páginas (ver abaixo) |
+| 4 | `/imoveis/venda/casas/estado-rj` | 200; categoria 1001; `estado-rj` funciona |
+| 5 | `/imoveis/terrenos/estado-sp` (R3) | 200; `selectedCategoryCode` 1100; `real_estate_type` = `Terrenos`; propriedades `size`, `condominio`, `iptu`; finalidade nula pela D32 (preços nulos) |
+| 6 | `/imoveis/comercio-e-industria/estado-sp` (R4) | 200; categoria 1120; 43 de 50 itens **sem** `real_estate_type`; propriedades `size`, `iptu`, `condominio`, `garage_spaces` |
+| 7 | `/imoveis/aluguel/estado-sp?o=101` (R5) | 200 com `pageIndex` **100**: a OLX limita à página 100 em silêncio |
+| 8 | `/imoveis/aluguel/estado-sp?ps=25000&pe=26000` (R6) | 200; `totalOfAds` 4.038 (menos de 5.000); última página real não verificada |
+| 9 | `.../outras-cidades/cidade-inexistente-xyz` (R7) | 200 com `canonicalUrl` `/imoveis/aluguel` e 581.602 anúncios: **fallback silencioso para o Brasil inteiro** |
+
+**Calibração:** páginas de 785 KB a 1,03 MB (o `min_bytes` de 200 KB fica abaixo de 26% da menor); latência de 496 a 1.100 ms (o `slow_after_s` de 8 s fica 7 vezes acima); pelo menos 42 itens por página (o `min_items` de 20 se mantém).
+
+**Achado: 7 anúncios de lançamento injetados em toda página.** Os mesmos 7 `listId` (construtoras, com a propriedade `property_developer_name`) aparecem nas posições 6, 13, 20, 27, 34, 41 e 48 de todas as listagens, de qualquer categoria e UF. Eles trazem o `listingCategoryId` **da página** (1002 numa busca de aluguel), `real_estate_type` "Venda - apartamento padrão" e preço de venda ("A partir de R$ 289.880"). Pela D32 viram **aluguel de R$ 289.880 por mês**. São também a causa dos "repetidos entre páginas", e não a janela deslizante.
 
 ## Pendências que só uma requisição real resolve
 
