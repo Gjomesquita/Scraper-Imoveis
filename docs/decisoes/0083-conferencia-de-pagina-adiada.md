@@ -1,7 +1,7 @@
 # D83: Conferência de página pedida adiada
 
 - Data: 2026-12-07
-- Estado: Decidido
+- Estado: Substituído por D90
 
 ## Contexto
 

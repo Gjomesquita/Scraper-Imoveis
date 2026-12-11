@@ -1,7 +1,7 @@
 # D79: Só filtros verificados vão para a URL
 
 - Data: 2026-12-07
-- Estado: Decidido
+- Estado: Decidido (para terreno, substituído por D92)
 
 ## Contexto
 

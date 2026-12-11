@@ -1,7 +1,7 @@
 # D85: Parâmetros e filtros de imóveis após a S5b
 
 - Data: 2026-12-08
-- Estado: Decidido
+- Estado: Decidido (para terreno, substituído por D92)
 
 ## Contexto
 

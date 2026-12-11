@@ -79,11 +79,18 @@ As quatro que o plano de bootstrap exige antes do código, todas já decididas:
 | D76 | [Guardas e limites de conteúdo da spec da OLX](0076-guardas-da-spec-da-olx.md) | Decidido |
 | D77 | [Parâmetros de busca de imóveis: um objeto validado pela vertical](0077-parametros-de-busca-de-imoveis.md) | Decidido |
 | D78 | [Bloco `search` da spec e modelo de parâmetros pelo registro da vertical](0078-bloco-search-da-spec.md) | Decidido |
-| D79 | [Só filtros verificados vão para a URL](0079-filtros-verificados-na-url.md) | Decidido |
+| D79 | [Só filtros verificados vão para a URL](0079-filtros-verificados-na-url.md) | Decidido (terreno: D92) |
 | D80 | [Uma run são várias buscas, cada uma com suas páginas](0080-buscas-de-uma-run.md) | Decidido |
 | D81 | [Paginação por parâmetro de página](0081-paginacao.md) | Decidido |
 | D82 | [Identidade do item na run e páginas repetidas](0082-identidade-entre-paginas.md) | Decidido |
-| D83 | [Conferência de página pedida adiada](0083-conferencia-de-pagina-adiada.md) | Decidido |
+| D83 | [Conferência de página pedida adiada](0083-conferencia-de-pagina-adiada.md) | Substituído por D90 |
 | D84 | [`--debug-html` exige pasta explícita](0084-debug-html.md) | Decidido |
-| D85 | [Parâmetros e filtros de imóveis após a S5b](0085-parametros-e-filtros-da-s5b.md) | Decidido |
+| D85 | [Parâmetros e filtros de imóveis após a S5b](0085-parametros-e-filtros-da-s5b.md) | Decidido (terreno: D92) |
 | D86 | [Nomes de avisos e motivos de descarte da S5b](0086-nomes-de-avisos-e-motivos-da-s5b.md) | Decidido |
+| D87 | [Exclusão de itens declarada na spec (camada 1)](0087-exclusao-declarada-na-spec.md) | Decidido |
+| D88 | [Invariantes de coerência da vertical de imóveis (camada 2)](0088-invariantes-da-vertical.md) | Decidido |
+| D89 | [Detector de itens ubíquos, só aviso (camada 3)](0089-detector-de-itens-ubiquos.md) | Decidido |
+| D90 | [Conferência da página servida pelo `canonicalUrl`](0090-conferencia-da-pagina-servida.md) | Decidido |
+| D91 | [A busca para quando o `pageIndex` devolvido difere do pedido](0091-parada-por-pageindex.md) | Decidido |
+| D92 | [Terreno é sempre venda; comércio é aluguel, mas fica de fora](0092-terreno-e-venda.md) | Decidido |
+| D93 | [Fixtures dos casos da verificação ao vivo](0093-fixtures-da-verificacao-ao-vivo.md) | Decidido |
