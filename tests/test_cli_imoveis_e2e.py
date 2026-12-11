@@ -84,8 +84,6 @@ def test_cli_recusa_http_fora_do_host_da_spec() -> None:
     [
         ({"finalidade": "aluguel", "uf": "SP", "tipos": ["terreno"]}, "D92"),
         ({"finalidade": "aluguel", "uf": "SP", "tipos": ["comercial"]}, "D92"),
-        # D92 aceita terreno, mas o bloco search não monta /imoveis/terrenos/estado-{uf}
-        ({"finalidade": "venda", "uf": "SP", "tipos": ["terreno"]}, "não tem caminho na spec"),
         ({"finalidade": "aluguel"}, "uf"),
         ({"uf": "SP"}, "finalidade"),
         ({"finalidade": "venda", "uf": "SP", "preco_min_cent": "1500"}, "preco_min_cent"),

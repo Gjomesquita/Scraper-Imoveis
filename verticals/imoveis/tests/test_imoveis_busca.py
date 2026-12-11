@@ -106,6 +106,21 @@ def test_nomes_do_search_sao_campos_do_modelo() -> None:
             [f"{OLX}/venda/estado-sp?ps=1500&pe=4001"],
         ),
         ({"finalidade": "venda", "uf": "SP", "preco_max_cent": 0}, [f"{OLX}/venda/estado-sp?pe=0"]),
+        # D92 + D94: terreno tem caminho próprio, sem o segmento da finalidade.
+        ({"finalidade": "venda", "uf": "SP", "tipos": ["terreno"]}, [f"{OLX}/terrenos/estado-sp"]),
+        (
+            {"finalidade": "venda", "uf": "rj", "tipos": ["terreno"], "preco_max_cent": 9_000_000},
+            [f"{OLX}/terrenos/estado-rj?pe=90000"],
+        ),
+        (
+            # D80: uma busca por tipo, cada uma no seu caminho
+            {"finalidade": "venda", "uf": "SP", "tipos": ["apartamento", "terreno", "casa"]},
+            [
+                f"{OLX}/venda/apartamentos/estado-sp",
+                f"{OLX}/terrenos/estado-sp",
+                f"{OLX}/venda/casas/estado-sp",
+            ],
+        ),
         (
             {"finalidade": "venda", "uf": "DF", "preco_min_cent": 99},
             [f"{OLX}/venda/estado-df?ps=0"],
@@ -150,6 +165,8 @@ def test_paginas_seguintes_levam_o() -> None:
         # D85: o modelo recusa antes de a spec procurar o caminho.
         ({"finalidade": "venda", "uf": "XX"}, "27 UFs"),
         ({"finalidade": "venda", "uf": "SP", "tipos": ["outro"]}, "não tem busca própria"),
+        # D92: terreno com aluguel é recusado pelo modelo, não pela spec.
+        ({"finalidade": "aluguel", "uf": "SP", "tipos": ["terreno"]}, "D92"),
     ],
 )
 def test_valor_sem_caminho_na_spec_e_erro_de_uso(params: dict[str, Any], trecho: str) -> None:
@@ -158,9 +175,29 @@ def test_valor_sem_caminho_na_spec_e_erro_de_uso(params: dict[str, Any], trecho:
 
 
 def test_todas_as_urls_estao_nos_guardas_da_spec() -> None:
-    """D76: host e prefixo de caminho das buscas passam pelos guardas de destino."""
+    """D76: host e prefixo de caminho das buscas (terreno incluído, D94) passam pelos guardas
+    de destino, em todas as páginas."""
     guard = Guard(SPEC, FakeFetcher({}))
-    todas = urls(finalidade="venda", uf="SP", tipos=["apartamento", "casa"], preco_max_cent=1)
+    assert SPEC.pagination is not None
+    todas = [
+        b.url_da_pagina(n)
+        for uf in ("SP", "AC", "TO")
+        for finalidade, tipos in (
+            ("venda", ["apartamento", "casa", "terreno"]),
+            ("aluguel", ["apartamento", "casa"]),
+            ("venda", []),
+            ("aluguel", []),
+        )
+        for b in monta_buscas(
+            SPEC,
+            valida_params(
+                ParamsImoveis,
+                {"finalidade": finalidade, "uf": uf, "tipos": tipos, "preco_max_cent": 1},
+            ),
+        )
+        for n in (1, 2, SPEC.pagination.max_pages)
+    ]
+    assert any("/terrenos/" in u for u in todas)
     assert all(guard.aceita(u) for u in todas)
     prefixos = SPEC.fetch.guards.allowed_path_prefixes
     assert all(u.removeprefix("https://www.olx.com.br").startswith(tuple(prefixos)) for u in todas)
@@ -470,9 +507,25 @@ def test_teto_de_pagina_encerra_a_busca_sem_aproveitar_a_pagina() -> None:
     assert len(res.itens) == 50  # só os da página 1
 
 
-def test_busca_de_terreno_ainda_nao_tem_url() -> None:
-    """D92 pede /imoveis/terrenos/estado-{uf}, sem o segmento da finalidade; o bloco
-    ``search`` do engine não monta esse caminho só para terreno. O modelo aceita, a spec não
-    mapeia e o engine recusa ao montar a URL (pendência)."""
-    with pytest.raises(ParamsError, match="não tem caminho na spec"):
-        urls(finalidade="venda", uf="SP", tipos=["terreno"])
+def test_spec_da_olx_da_caminho_proprio_so_ao_terreno() -> None:
+    """D94: só terreno tem caminho próprio; os demais tipos seguem ``path``."""
+    assert SPEC.search is not None
+    assert SPEC.search.caminhos_alternativos() == {"terreno": ["terrenos", "estado-{uf}"]}
+    assert "terreno" not in SPEC.search.maps["tipos"]
+
+
+def test_busca_de_terreno_por_params_sai_como_venda() -> None:
+    """D92 + D94: a busca de terreno monta /imoveis/terrenos/estado-sp e os itens saem como
+    venda; o canonicalUrl da página confere com o caminho pedido (D90)."""
+    url = f"{OLX}/terrenos/estado-sp"
+    res, fetcher, _ = rodar_busca(
+        {"finalidade": "venda", "uf": "SP", "tipos": ["terreno"]},
+        {url: "terrenos_pagina_completa"},
+        max_pages=1,
+    )
+    assert fetcher.calls == [url]
+    assert (res.outcome, res.erros) == ("ok", [])
+    assert len(res.itens) == 43
+    assert {(i["finalidade"], i["atributos"]["tipo_imovel"]) for i in res.itens} == {
+        ("venda", "terreno")
+    }

@@ -295,6 +295,10 @@ class SearchSpec(_SpecModel):
       valor sem entrada é erro de uso; sem mapa, o valor entra como texto escapado;
     - ``expand``: parâmetro de lista que gera uma busca por elemento (D80); lista vazia ou
       ausente gera uma só busca, com os segmentos dele omitidos;
+    - ``expand_paths``: caminho próprio por valor do parâmetro de ``expand`` (D94), no formato
+      ``{parametro_do_expand: {valor: [segmentos]}}``; a busca desse valor usa a lista dada no
+      lugar de ``path``, com os mesmos marcadores, ``maps`` e regras; valores não listados
+      seguem ``path``;
     - ``query``: nome na URL -> ``QueryParamSpec``; valor ausente ou nulo não entra.
     """
 
@@ -302,11 +306,29 @@ class SearchSpec(_SpecModel):
     path: list[str] = Field(default_factory=list)
     maps: dict[str, dict[str, str]] = Field(default_factory=dict)
     expand: str | None = None
+    expand_paths: dict[str, dict[str, list[str]]] = Field(default_factory=dict)
     query: dict[str, QueryParamSpec] = Field(default_factory=dict)
 
+    def caminhos_alternativos(self) -> dict[str, list[str]]:
+        """Valor do parâmetro de ``expand`` -> segmentos próprios (D94); vazio se não houver."""
+        if self.expand is None:
+            return {}
+        return self.expand_paths.get(self.expand, {})
+
+    def caminho_para(self, valor: Any) -> list[str]:
+        """Segmentos da busca em que o parâmetro de ``expand`` vale ``valor`` (D94)."""
+        if isinstance(valor, (str, int)) and not isinstance(valor, bool):
+            proprio = self.caminhos_alternativos().get(str(valor))
+            if proprio is not None:
+                return proprio
+        return self.path
+
     def params_do_caminho(self) -> list[str]:
-        """Nomes dos parâmetros citados em ``path``, na ordem."""
-        return [m for seg in self.path for m in MARCADOR.findall(seg)]
+        """Nomes dos parâmetros citados em ``path`` e em ``expand_paths``, na ordem."""
+        segmentos = [*self.path]
+        for proprio in self.caminhos_alternativos().values():
+            segmentos.extend(proprio)
+        return [m for seg in segmentos for m in MARCADOR.findall(seg)]
 
     @model_validator(mode="after")
     def _referencias(self) -> SearchSpec:
@@ -314,9 +336,27 @@ class SearchSpec(_SpecModel):
         sem_uso = sorted(set(self.maps) - no_caminho)
         if sem_uso:
             raise ValueError(f"maps de parâmetros fora de path: {', '.join(sem_uso)}")
-        if self.expand is not None and self.expand not in no_caminho:
+        if self.expand is not None and self.expand not in {
+            m for seg in self.path for m in MARCADOR.findall(seg)
+        }:
             raise ValueError(f"expand {self.expand!r} não aparece em path")
-        for seg in self.path:
+        fora = sorted(set(self.expand_paths) - ({self.expand} if self.expand else set()))
+        if fora:
+            raise ValueError(
+                f"expand_paths de parâmetros que não são o de expand: {', '.join(fora)}"
+            )
+        for valor, proprio in self.caminhos_alternativos().items():
+            for seg in proprio:
+                for m in MARCADOR.findall(seg):
+                    if m == self.expand and m in self.maps and valor not in self.maps[m]:
+                        raise ValueError(
+                            f"expand_paths.{m}.{valor}: o caminho cita {{{m}}}, mas "
+                            f"{valor!r} não está em maps.{m}"
+                        )
+        segmentos = [*self.path]
+        for proprio in self.caminhos_alternativos().values():
+            segmentos.extend(proprio)
+        for seg in segmentos:
             resto = MARCADOR.sub("", seg)
             if "{" in resto or "}" in resto:
                 raise ValueError(f"segmento de path com marcador malformado: {seg!r}")

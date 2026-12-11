@@ -18,6 +18,20 @@ consulta; o engine não conhece o significado de nenhum deles. Exemplo genérico
 Com ``{"secao": "livros", "formatos": ["brochura"], "regiao": "sul", "preco_max_cent": 4990}``
 sai uma busca ``https://loja.example/catalogo/livros/brochura/regiao-sul?pmax=50``; a página 2
 é a mesma URL com ``&p=2``.
+
+Um valor do parâmetro de ``expand`` pode ter caminho próprio (D94), com os mesmos marcadores,
+``maps`` e conversões; os demais valores seguem ``path``::
+
+    search:
+      path: ["{secao}", "{formatos}", "regiao-{regiao}"]
+      expand: formatos
+      expand_paths:
+        formatos:
+          digital: ["ebooks", "regiao-{regiao}"]
+
+Com ``"formatos": ["brochura", "digital"]`` saem duas buscas: ``.../catalogo/livros/brochura/
+regiao-sul`` e ``.../ebooks/regiao-sul`` (``digital`` não precisa de entrada em ``maps``, porque
+o caminho dele não cita ``{formatos}``).
 """
 
 from __future__ import annotations
@@ -117,7 +131,8 @@ def monta_buscas(spec: SourceSpec, params: Mapping[str, Any]) -> list[BuscaMonta
     """Monta as buscas da run a partir de ``params`` já validados (D78, D80).
 
     Uma busca por elemento do parâmetro de ``search.expand``; sem ele (ou lista vazia), uma
-    só. Erros (valor sem caminho, lista fora de ``expand``, conversão impossível) levantam
+    só. O elemento com entrada em ``search.expand_paths`` usa aquele caminho (D94). Erros
+    (valor sem caminho, lista fora de ``expand``, conversão impossível) levantam
     ``ParamsError``. A spec sem ``search`` também é ``ParamsError``.
     """
     search = spec.search
@@ -137,7 +152,9 @@ def monta_buscas(spec: SourceSpec, params: Mapping[str, Any]) -> list[BuscaMonta
             variantes = [{**params, search.expand: v} for v in vistos]
     buscas: list[BuscaMontada] = []
     for valores in variantes:
-        segmentos = [s for s in (_segmento(seg, valores, search.maps) for seg in search.path) if s]
+        # D94: o valor do parâmetro de expand pode ter caminho próprio; senão, ``path``.
+        caminho = search.caminho_para(valores.get(search.expand)) if search.expand else search.path
+        segmentos = [s for s in (_segmento(seg, valores, search.maps) for seg in caminho) if s]
         url = "/".join([base, *segmentos])
         consulta = [
             (chave, converte(valores[q.param], q.convert, q.param))

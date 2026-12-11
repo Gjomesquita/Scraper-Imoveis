@@ -12,7 +12,7 @@ Registro por fonte previsto no plano de bootstrap (`docs/plano/05-estudo-portar-
 | Extrator | `rsc_json` sobre `self.__next_f.push` (array `ads`; total em `totalOfAds`, página em `pageSize`) |
 | Última verificação ao vivo (`last_verified`) | 2026-12-03 (PoC-1 e PoC-3) |
 | Parâmetros de busca | `ParamsImoveis` (`verticals/imoveis/src/scraper_imoveis/params.py`, D77) |
-| URL de busca | `/imoveis/{venda|aluguel}[/{apartamentos|casas}]/estado-{uf}?ps=&pe=`, preço em reais (D78, D79) |
+| URL de busca | `/imoveis/{venda|aluguel}[/{apartamentos|casas}]/estado-{uf}` ou `/imoveis/terrenos/estado-{uf}`, com `?ps=&pe=` em reais (D78, D79, D94) |
 | Paginação | `o=n` a partir da página 2; `max_pages` 3 por padrão (D81) |
 | Identidade | `codigo_na_fonte` (`listId`), deduplicada na run (D82) |
 
@@ -25,7 +25,7 @@ Registro por fonte previsto no plano de bootstrap (`docs/plano/05-estudo-portar-
 - **Dados só dos campos estruturados**; o título nunca é fonte de preço ou atributo (D18).
 - **Localização:** o payload só conhece o estado; cidade e bairro são filtrados depois da extração (D20, D50).
 - **Fixtures** reduzidas e anonimizadas (D41), geradas por `scripts/reduzir_fixture.py` (D45).
-- **Busca** (D77 a D82): na URL só vão finalidade, tipo (apartamentos e casas), UF, faixa de preço e página. Quartos, área, vagas, cidade e bairro são filtrados depois da extração. Terreno e comercial são recusados até a rodada R3/R4. Sem ordenação. A conferência da página servida está adiada (D83).
+- **Busca** (D77 a D82, D92, D94): na URL só vão finalidade, tipo (apartamentos e casas sob `/{venda|aluguel}/`; terreno em `/imoveis/terrenos/estado-{uf}`, sempre venda), UF, faixa de preço e página. Quartos, área, vagas, cidade e bairro são filtrados depois da extração. Comércio (1120, aluguel) continua recusado (D92). Sem ordenação. A página servida é conferida pelo `canonicalUrl` (D90) e pelo `pageIndex` (D91); lançamentos injetados são excluídos (D87).
 
 ## Histórico de requisições reais
 

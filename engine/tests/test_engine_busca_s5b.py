@@ -11,6 +11,7 @@ import sys
 from importlib.metadata import EntryPoint
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 import pytest
 import yaml
@@ -217,6 +218,97 @@ def test_spec_sem_search_e_params_error() -> None:
         dados.pop(chave)
     with pytest.raises(ParamsError, match="search"):
         monta_buscas(parse_spec(dados), {"genero": "ficcao"})
+
+
+# ---------------------------------------------------------------- caminho próprio por valor (D94)
+
+#: ``digital`` vai para ``/ebooks/{genero}`` (com ``maps.genero``), sem o segmento do formato;
+#: ``capa_dura`` tem caminho próprio que ainda usa ``maps.formatos``.
+EXPAND_PATHS: dict[str, Any] = {
+    "formatos": {
+        "digital": ["ebooks", "{genero}"],
+        "capa_dura": ["especiais", "{formatos}"],
+    }
+}
+EBOOKS = f"{BASE}/ebooks/generos/ficcao"
+
+
+def spec_com_caminhos(**search: Any) -> SourceSpec:
+    bloco = {**json.loads(json.dumps(BLOCOS["search"])), "expand_paths": EXPAND_PATHS, **search}
+    return spec_busca(search=bloco)
+
+
+def test_valor_com_caminho_proprio_usa_a_lista_dele() -> None:
+    params = {"genero": "ficcao", "formatos": ["digital"], "preco_max_cent": 990}
+    buscas = monta_buscas(spec_com_caminhos(), params)
+    assert [b.url for b in buscas] == [f"{EBOOKS}?pmax=10"]
+    assert buscas[0].url_da_pagina(2) == f"{EBOOKS}?pmax=10&p=2"
+
+
+def test_caminho_proprio_e_path_numa_busca_por_valor() -> None:
+    """D80 + D94: uma busca por valor, cada uma no seu caminho, na ordem pedida."""
+    params = {"genero": "ficcao", "formatos": ["brochura", "digital", "capa_dura", "digital"]}
+    assert [b.url for b in monta_buscas(spec_com_caminhos(), params)] == [
+        BRO,
+        EBOOKS,
+        f"{BASE}/especiais/capa-dura",
+    ]
+
+
+def test_sem_expand_o_caminho_padrao_continua() -> None:
+    assert [b.url for b in monta_buscas(spec_com_caminhos(), {"genero": "ficcao"})] == [FIC]
+
+
+def test_caminho_proprio_segue_as_regras_de_path() -> None:
+    """Mesmos marcadores e regras: segmento sem valor é omitido; valor fora do mapa é erro."""
+    spec = spec_com_caminhos()
+    assert monta_buscas(spec, {"formatos": ["digital"]})[0].url == f"{BASE}/ebooks"
+    with pytest.raises(ParamsError, match="'ebook' de 'formatos' não tem caminho"):
+        monta_buscas(spec, {"genero": "ficcao", "formatos": ["digital", "ebook"]})
+
+
+def test_maps_citado_so_no_caminho_proprio_e_aceito() -> None:
+    spec = spec_com_caminhos(
+        path=["{formatos}"],
+        maps={
+            "formatos": {"brochura": "brochura", "capa_dura": "capa-dura"},
+            "genero": {"ficcao": "ficcao-e-fantasia"},
+        },
+        expand_paths={"formatos": {"digital": ["ebooks", "{genero}"]}},
+    )
+    params = {"genero": "ficcao", "formatos": ["digital"]}
+    assert [b.url for b in monta_buscas(spec, params)] == [f"{BASE}/ebooks/ficcao-e-fantasia"]
+
+
+@pytest.mark.parametrize(
+    ("search", "trecho"),
+    [
+        ({"expand_paths": {"genero": {"x": ["y"]}}}, "não são o de expand: genero"),
+        ({"expand": None, "expand_paths": EXPAND_PATHS}, "não são o de expand: formatos"),
+        (
+            {"expand_paths": {"formatos": {"digital": ["{formatos}"]}}},
+            "'digital' não está em maps.formatos",
+        ),
+        ({"expand_paths": {"formatos": {"digital": ["ebooks-{genero"]}}}, "malformado"),
+        ({"expand_paths": {"formatos": {"digital": "ebooks"}}}, "list"),
+    ],
+)
+def test_caminho_proprio_invalido_na_carga(search: dict[str, Any], trecho: str) -> None:
+    with pytest.raises(SpecError, match=trecho):
+        spec_com_caminhos(**search)
+
+
+def test_buscas_com_caminho_proprio_ficam_nos_guardas_da_spec() -> None:
+    """Nenhuma URL montada (com ou sem caminho próprio) sai dos hosts e prefixos da spec."""
+    spec = spec_com_caminhos()
+    spec.fetch.guards.allowed_path_prefixes = ["/livros/"]
+    guard = Guard(spec, FakeFetcher({}))
+    params = {"genero": "ficcao", "formatos": ["brochura", "digital", "capa_dura"]}
+    urls = [b.url_da_pagina(n) for b in monta_buscas(spec, params) for n in (1, 2)]
+    assert len(urls) == 6
+    assert all(guard.aceita(u) for u in urls)
+    prefixos = tuple(spec.fetch.guards.allowed_path_prefixes)
+    assert all(urlsplit(u).path.startswith(prefixos) for u in urls)
 
 
 def test_pagina_com_start_zero_e_consulta_existente() -> None:

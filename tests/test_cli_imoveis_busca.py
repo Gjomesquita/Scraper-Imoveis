@@ -185,11 +185,29 @@ def test_teto_de_pagina_encerra_a_busca() -> None:
 
 
 def test_terreno_por_url_sai_como_venda() -> None:
-    """D92: com --url na listagem de terrenos, os itens saem como venda (a busca por
-    ``--params`` ainda não monta essa URL: pendência)."""
+    """D92: com --url na listagem de terrenos, os itens saem como venda."""
     url = f"{OLX}/terrenos/estado-sp"
     codigo, itens, stats, _ = scrape({}, {url: "terrenos_pagina_completa"}, "--url", url)
     assert (codigo, stats["outcome"], len(itens)) == (0, "ok", 43)
     assert {(i["finalidade"], i["atributos"]["tipo_imovel"]) for i in itens} == {
         ("venda", "terreno")
     }
+
+
+def test_terreno_por_params_monta_o_caminho_proprio() -> None:
+    """D92 + D94: ``--params`` com terreno pede /imoveis/terrenos/estado-sp (sem o segmento da
+    finalidade) e os itens saem como venda; com apartamento junto, uma busca por tipo (D80)."""
+    terrenos = f"{OLX}/terrenos/estado-sp"
+    params = {"finalidade": "venda", "uf": "SP", "tipos": ["terreno"]}
+    codigo, itens, stats, fetcher = scrape(
+        params, {terrenos: "terrenos_pagina_completa"}, "--max-pages", "1"
+    )
+    assert fetcher.calls == [terrenos]
+    assert (codigo, stats["outcome"], len(itens)) == (0, "ok", 43)
+    assert {(i["finalidade"], i["atributos"]["tipo_imovel"]) for i in itens} == {
+        ("venda", "terreno")
+    }
+
+    params["tipos"] = ["apartamento", "terreno"]
+    _, _, _, fetcher = scrape(params, {terrenos: "terrenos_pagina_completa"}, "--max-pages", "1")
+    assert fetcher.calls == [f"{OLX}/venda/apartamentos/estado-sp", terrenos]
