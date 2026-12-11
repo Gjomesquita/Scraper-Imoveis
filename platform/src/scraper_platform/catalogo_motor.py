@@ -9,14 +9,14 @@ De onde sai cada coisa:
 - ``vertical.slug``: ``vertical:`` do ``vertical.yaml`` (igual ao nome do entry point);
 - ``vertical.nome``: ``VerticalRegistrada.nome`` (cai no slug se vazio);
 - ``vertical.schema_versao``: ``versao:`` do ``vertical.yaml``;
-- ``vertical.schema_hash``: SHA-256 dos bytes do ``vertical.yaml``;
+- ``vertical.schema_hash``: SHA-256 do ``vertical.yaml`` com fim de linha normalizado (D105);
 - ``tipo_imovel``: valores do enum ``atributos.tipo_imovel`` do ``vertical.yaml`` (o ``nome`` é o
   slug com a inicial maiúscula, igual ao da migração); vazio se o schema não declara o enum;
 - ``fonte.slug``/``nome``/``robots_policy``/``spec_verificada_em``: ``source``, ``name``,
   ``robots_policy`` e ``last_verified`` da spec;
 - ``fonte.url_base``/``dominio_host``: ``base_url`` da raiz (ou do ``search``) e o host dela;
 - ``fonte.spec_arquivo``: o nome em ``VerticalRegistrada.fontes`` (relativo a ``pasta_specs``);
-- ``fonte.spec_hash``: SHA-256 dos bytes do YAML da fonte.
+- ``fonte.spec_hash``: SHA-256 do YAML da fonte com fim de linha normalizado (D105).
 """
 
 from __future__ import annotations
@@ -46,13 +46,18 @@ from scraper_platform.store import (
 )
 
 
-def hash_arquivo(caminho: Path) -> str:
-    """SHA-256 hexadecimal minúsculo dos bytes do arquivo (D101).
+def hash_conteudo(conteudo: bytes) -> str:
+    """SHA-256 hexadecimal minúsculo com fim de linha normalizado (CRLF -> LF, D105 item 1).
 
-    São os bytes como estão em disco: quebras de linha diferentes (CRLF/LF) dão hashes
-    diferentes.
+    A mesma normalização do checksum das migrações (``checksum_sql``): o checkout no Windows
+    (CRLF) e no Linux (LF) dão o mesmo hash.
     """
-    return hashlib.sha256(caminho.read_bytes()).hexdigest()
+    return hashlib.sha256(conteudo.replace(b"\r\n", b"\n")).hexdigest()
+
+
+def hash_arquivo(caminho: Path) -> str:
+    """``hash_conteudo`` dos bytes do arquivo (``spec_hash`` e ``schema_hash``, D101/D105)."""
+    return hash_conteudo(caminho.read_bytes())
 
 
 def pasta_de_specs(vertical: VerticalRegistrada) -> Path:
@@ -90,8 +95,8 @@ def sincronizar_catalogo_da_vertical(
     (``VerticalError`` se não estiver instalada). Idempotente: sem mudança nos arquivos, uma
     segunda chamada devolve ``fontes_alteradas`` vazio e ``vertical_alterada`` falso.
 
-    O campo ``ativa`` de uma fonte que já existe é preservado (quem desativou uma fonte no
-    banco não a vê reativada por uma nova sincronização); fonte nova entra ativa.
+    A sincronização nunca muda ``fonte.ativa``: fonte nova entra ativa e a que já existe fica
+    como está (D105 item 2); ligar e desligar é ``definir_fonte_ativa``.
     """
     registro = vertical if vertical is not None else descobrir_vertical(nome_da_vertical)
     pasta = pasta_de_specs(registro)
@@ -112,7 +117,6 @@ def sincronizar_catalogo_da_vertical(
         host = (urlsplit(url_base).hostname or "").lower()
         if not host:
             raise VerticalError(f"spec {arquivo!r}: base_url {url_base!r} sem host")
-        atual = conn.execute("SELECT ativa FROM fonte WHERE slug = ?", (spec.source,)).fetchone()
         fontes.append(
             FonteCatalogo(
                 slug=spec.source,
@@ -125,7 +129,6 @@ def sincronizar_catalogo_da_vertical(
                 spec_verificada_em=(
                     spec.last_verified.isoformat() if spec.last_verified is not None else None
                 ),
-                ativa=True if atual is None else bool(atual["ativa"]),
             )
         )
     return sincronizar_catalogo(

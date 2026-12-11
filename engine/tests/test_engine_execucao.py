@@ -6,6 +6,8 @@ from __future__ import annotations
 
 import io
 import json
+import random
+import time
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -32,6 +34,26 @@ SEARCH: dict[str, Any] = {
     "maps": {"genero": {"ficcao": "generos/ficcao", "tecnico": "generos/tecnico"}},
 }
 RELOGIO_FIXO = datetime(2026, 12, 11, 12, 0, 0, tzinfo=UTC)
+
+
+class RelogioFalso:
+    """``dormir`` só avança o tempo e anota a espera (S2, 9.1; D104 item 8)."""
+
+    def __init__(self, t: float = RELOGIO_FIXO.timestamp()) -> None:
+        self.t = t
+        self.dormidas: list[float] = []
+
+    def agora(self) -> float:
+        return self.t
+
+    async def dormir(self, segundos: float) -> None:
+        self.dormidas.append(segundos)
+        self.t += max(0.0, segundos)
+
+
+def _sem_espera() -> dict[str, Any]:
+    """``relogio`` e ``rng`` injetados: o espaçamento entre páginas não espera de verdade."""
+    return {"relogio": RelogioFalso(), "rng": random.Random(1)}  # noqa: S311
 
 
 @pytest.fixture(autouse=True)
@@ -82,6 +104,7 @@ async def test_executa_com_vertical_pos_processadores_e_schema() -> None:
         vertical=_vertical(),
         fetcher=_fetcher(spec, params),
         clock=lambda: RELOGIO_FIXO,
+        **_sem_espera(),
     )
     assert isinstance(res, RunResult)
     assert res.itens, res.erros
@@ -94,7 +117,7 @@ async def test_sem_vertical_roda_bruto_sem_validar_params() -> None:
     spec = _spec()
     params = {"genero": "ficcao", "chave_que_o_modelo_recusaria": 1}
     res = await executar_fonte(
-        spec, params, vertical=None, fetcher=_fetcher(spec, {"genero": "ficcao"})
+        spec, params, vertical=None, fetcher=_fetcher(spec, {"genero": "ficcao"}), **_sem_espera()
     )
     assert res.itens
     assert all("centavos_por_pagina" not in i for i in res.itens)  # sem pós-processadores
@@ -107,6 +130,38 @@ async def test_max_pages_limita_as_paginas() -> None:
     assert res.n_paginas == 1
     assert res.buscas[0].stop_reason == "max_pages"
     assert res.stop_reason == "max_pages"
+
+
+async def test_relogio_e_rng_injetados_chegam_ao_guard_sem_espera_real() -> None:
+    """D104 item 8: várias páginas, o espaçamento passa pelo relógio falso e não pelo real."""
+    spec, params = _spec(), {"genero": "ficcao"}
+    relogio = RelogioFalso()
+    inicio = time.monotonic()
+    res = await executar_fonte(
+        spec,
+        params,
+        vertical=_vertical(),
+        fetcher=_fetcher(spec, params),
+        relogio=relogio,
+        rng=random.Random(7),  # noqa: S311
+    )
+    assert time.monotonic() - inicio < 5  # sem relógio injetado, cada página espera ~7 s ou mais
+    assert res.n_paginas >= 2, res.erros
+    espera = [s for s in relogio.dormidas if s > 0]
+    assert espera, "o espaçamento entre páginas deveria ter passado pelo relógio falso"
+    assert all(s >= spec.fetch.rate_limit.min_delay_s for s in espera)
+    assert relogio.t > RELOGIO_FIXO.timestamp()
+    # Mesmo rng (semente) -> mesmas esperas: o jitter vem do rng injetado.
+    outro = RelogioFalso()
+    await executar_fonte(
+        spec,
+        params,
+        vertical=_vertical(),
+        fetcher=_fetcher(spec, params),
+        relogio=outro,
+        rng=random.Random(7),  # noqa: S311
+    )
+    assert outro.dormidas == relogio.dormidas
 
 
 async def test_params_invalidos_levantam_params_error() -> None:
@@ -183,7 +238,9 @@ def test_estatisticas_igual_ao_que_o_cli_imprime() -> None:
 
 async def test_estatisticas_de_run_real_leva_robots_policy_da_spec() -> None:
     spec, params = _spec(robots_policy="ignore"), {"genero": "ficcao"}
-    res = await executar_fonte(spec, params, vertical=_vertical(), fetcher=_fetcher(spec, params))
+    res = await executar_fonte(
+        spec, params, vertical=_vertical(), fetcher=_fetcher(spec, params), **_sem_espera()
+    )
     st = res.estatisticas(fonte=spec.source, vertical=spec.vertical)
     assert st["robots_policy"] == "ignore"
     assert st["itens"] == len(res.itens)

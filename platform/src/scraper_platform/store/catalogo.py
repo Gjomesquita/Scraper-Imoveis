@@ -33,7 +33,6 @@ class FonteCatalogo:
     spec_hash: str  # sha256 hexadecimal minúsculo do YAML
     robots_policy: str = "strict"
     spec_verificada_em: str | None = None  # AAAA-MM-DD (last_verified da spec)
-    ativa: bool = True
 
 
 @dataclass(frozen=True)
@@ -65,6 +64,8 @@ def sincronizar_catalogo(
     Idempotente. Mudança de ``spec_hash``/``schema_hash`` atualiza a linha (e as verificações
     passam a gravar o hash novo, o que zera a contagem de sumiço, D98). Fonte que já existe
     não troca de vertical (o banco recusa). Fonte ausente da lista não é apagada nem desativada.
+    ``fonte.ativa`` nunca muda aqui: fonte nova nasce ativa e a existente fica como está
+    (D105 item 2); ligar e desligar é ``definir_fonte_ativa``.
     """
     t = iso_z(agora)
     with transacao(conn):
@@ -103,12 +104,12 @@ def sincronizar_catalogo(
             conn.execute(
                 "INSERT INTO fonte (slug, vertical_id, dominio_id, nome, url_base, spec_arquivo,"
                 " spec_hash, robots_policy, spec_verificada_em, ativa, criado_em, atualizado_em)"
-                " VALUES (?, ?, (SELECT id FROM dominio WHERE host = ?), ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+                " VALUES (?, ?, (SELECT id FROM dominio WHERE host = ?), ?, ?, ?, ?, ?, ?, 1, ?, ?)"
                 " ON CONFLICT(slug) DO UPDATE SET vertical_id = excluded.vertical_id,"
                 " dominio_id = excluded.dominio_id, nome = excluded.nome,"
                 " url_base = excluded.url_base, spec_arquivo = excluded.spec_arquivo,"
                 " spec_hash = excluded.spec_hash, robots_policy = excluded.robots_policy,"
-                " spec_verificada_em = excluded.spec_verificada_em, ativa = excluded.ativa,"
+                " spec_verificada_em = excluded.spec_verificada_em,"
                 " atualizado_em = excluded.atualizado_em",
                 (
                     f.slug,
@@ -120,7 +121,6 @@ def sincronizar_catalogo(
                     f.spec_hash,
                     f.robots_policy,
                     f.spec_verificada_em,
-                    int(f.ativa),
                     t,
                     t,
                 ),
@@ -136,6 +136,27 @@ def sincronizar_catalogo(
         fontes_alteradas=alteradas,
         vertical_alterada=anterior is None or anterior["schema_hash"] != vertical.schema_hash,
     )
+
+
+def definir_fonte_ativa(
+    conn: sqlite3.Connection, slug: str, ativa: bool, *, agora: datetime
+) -> bool:
+    """Liga ou desliga uma fonte (D105 item 2); devolve ``True`` se o valor mudou.
+
+    Fonte inativa não roda em nenhum monitoramento (D101 item 4), nem quando escolhida
+    explicitamente. ``LookupError`` se a fonte não está no catálogo.
+    """
+    with transacao(conn):
+        linha = conn.execute("SELECT ativa FROM fonte WHERE slug = ?", (slug,)).fetchone()
+        if linha is None:
+            raise LookupError(f"fonte {slug!r} não está no catálogo")
+        if bool(linha["ativa"]) == ativa:
+            return False
+        conn.execute(
+            "UPDATE fonte SET ativa = ?, atualizado_em = ? WHERE slug = ?",
+            (int(ativa), iso_z(agora), slug),
+        )
+        return True
 
 
 def fonte_id_por_slug(conn: sqlite3.Connection, slug: str) -> int:

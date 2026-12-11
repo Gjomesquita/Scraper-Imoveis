@@ -132,15 +132,23 @@ def test_ok_empty_verified_conta_como_ausencia(
     assert _codigos(conn, mon, 1) == ["A"]
 
 
-def test_ok_empty_filtered_depois_de_vazia_conta_pela_regra_literal_da_d98(
+def test_ok_empty_filtered_repetido_nunca_vira_ausencia(
     conn: sqlite3.Connection, mon: int, rodar: Rodar, item: FabricaItem
 ) -> None:
-    """A D98 diz "quando a verificação anterior tinha itens": só a imediatamente anterior vale."""
+    """D104 item 3: ``ok_empty_filtered`` nunca conta, nem em sequência, nem depois de vazia."""
     rodar([item("A")], minutos=0)
-    rodar([], minutos=60, outcome="ok_empty_filtered")
-    rodar([], minutos=120, outcome="ok_empty_filtered")
+    for i in range(1, 6):
+        rodar([], minutos=60 * i, outcome="ok_empty_filtered")
+        assert _codigos(conn, mon, 1) == []
+    rodar([], minutos=360, outcome="ok_empty_verified")  # vazio de verdade conta
     assert _codigos(conn, mon, 1) == ["A"]
-    assert _codigos(conn, mon, 2) == []
+    rodar([], minutos=420, outcome="ok_empty_filtered")
+    assert [s.ausencias for s in listar_sumidos(conn, mon, 1)] == [1]
+    cobertura = conn.execute(
+        "SELECT json_extract(estatisticas_json, '$.cobertura_completa.\"olx-imoveis\"')"
+        " FROM verificacao ORDER BY id DESC LIMIT 1"
+    ).fetchone()[0]
+    assert cobertura == 0
 
 
 def test_mudanca_de_spec_hash_ou_schema_hash_zera_a_contagem(

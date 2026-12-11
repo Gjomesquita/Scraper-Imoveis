@@ -128,6 +128,11 @@ def roda(
     return resumo, fetcher
 
 
+def _hash_lf(caminho: Path) -> str:
+    """SHA-256 com fim de linha normalizado (D105 item 1)."""
+    return hashlib.sha256(caminho.read_bytes().replace(b"\r\n", b"\n")).hexdigest()
+
+
 def codigos(conn: sqlite3.Connection, mon: int, n: int | None = None) -> list[str]:
     return sorted(s.codigo_na_fonte for s in listar_sumidos(conn, mon, n))
 
@@ -141,7 +146,7 @@ def test_sincroniza_o_catalogo_das_specs_reais(conn: sqlite3.Connection) -> None
     assert r.fontes_alteradas == ["olx-imoveis"]
     vt = conn.execute("SELECT * FROM vertical").fetchall()
     assert [(v["slug"], v["nome"], v["schema_versao"]) for v in vt] == [("imoveis", "Imóveis", 1)]
-    assert vt[0]["schema_hash"] == hashlib.sha256(VERTICAL_YAML.read_bytes()).hexdigest()
+    assert vt[0]["schema_hash"] == _hash_lf(VERTICAL_YAML)
     (f,) = conn.execute(
         "SELECT f.*, d.host FROM fonte f JOIN dominio d ON d.id = f.dominio_id"
     ).fetchall()
@@ -150,7 +155,7 @@ def test_sincroniza_o_catalogo_das_specs_reais(conn: sqlite3.Connection) -> None
         "https://www.olx.com.br/imoveis",
         "olx-imoveis.yaml",
     )
-    assert f["spec_hash"] == hashlib.sha256(SPEC.read_bytes()).hexdigest()
+    assert f["spec_hash"] == _hash_lf(SPEC)
     assert (f["robots_policy"], f["spec_verificada_em"], f["ativa"]) == (
         "ignore",
         "2026-12-10",
@@ -268,9 +273,8 @@ def test_fonte_inativa_nao_entra_na_execucao(conn: sqlite3.Connection, mon: int)
             conn, mon, origem="manual", agora=T0, fetcher=fetcher, clock=lambda: T0
         )
     assert fetcher.calls == []
-    linha = conn.execute("SELECT status, finalizada_em, erro FROM verificacao").fetchone()
-    assert (linha["status"], linha["finalizada_em"]) == ("falha", "2026-12-07T12:00:00Z")
-    assert "SemFonteAtivaError" in linha["erro"]
+    # D105 item 5: sem fonte ativa nenhuma verificação é gravada.
+    assert conn.execute("SELECT COUNT(*) FROM verificacao").fetchone()[0] == 0
 
 
 def test_parametros_invalidos_sao_recusados_antes_da_rede(

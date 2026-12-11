@@ -33,7 +33,7 @@ def listar_sumidos(
 
     Conta só verificações ``ok`` cuja busca da fonte cobriu o total (``stop_reason`` ``completed``)
     e que gravaram o mesmo ``spec_hash``/``schema_hash`` que o catálogo tem hoje (mudança de hash
-    zera a contagem); ``ok_empty_filtered`` depois de uma verificação com itens não conta.
+    zera a contagem); ``ok_empty_filtered`` nunca conta (D104 item 3).
     Anúncio excluído não aparece. ``n`` omitido usa ``opcoes_json.sumico_apos`` (padrão 3).
     """
     if n is None:

@@ -264,14 +264,6 @@ def _grava(
             " JOIN vertical vt ON vt.id = f.vertical_id"
         )
     }
-    anterior = conn.execute(
-        "SELECT estatisticas_json FROM verificacao WHERE monitoramento_id = ? AND status = 'ok'"
-        " AND id < ? AND finalizada_em IS NOT NULL ORDER BY id DESC LIMIT 1",
-        (mon_id, vid),
-    ).fetchone()
-    itens_anteriores: dict[str, int] = {}
-    if anterior is not None and anterior[0]:
-        itens_anteriores = json.loads(anterior[0]).get("itens_por_fonte", {})
 
     paginas = itens_brutos = itens_validos = itens_filtrados = 0
     novos = quedas = reaparecidos = 0
@@ -306,15 +298,11 @@ def _grava(
                     itens_filtrados += _inteiro(n)
         itens_por_fonte[res.fonte_slug] = len(res.itens)
         hashes[res.fonte_slug] = f"{fonte['spec_hash']}:{fonte['schema_hash']}"
-        # D98: só `ok` com a busca completa vale como ausência; `ok_empty_filtered` logo depois
-        # de uma verificação com itens também não (proteção contra mudança de formato da fonte).
-        cobre = status == "ok" and res.stop_reason == "completed"
-        if (
-            res.outcome == "ok_empty_filtered"
-            and _inteiro(itens_anteriores.get(res.fonte_slug)) > 0
-        ):
-            cobre = False
-        cobertura[res.fonte_slug] = cobre
+        # D98: só `ok` com a busca completa vale como ausência; `ok_empty_filtered` nunca vale
+        # (D104 item 3): o vazio pode ser mudança de formato da fonte zerando o filtro.
+        cobertura[res.fonte_slug] = (
+            status == "ok" and res.stop_reason == "completed" and res.outcome != "ok_empty_filtered"
+        )
 
     vistos: set[tuple[str, str]] = set()
     for res in resultados:
@@ -364,7 +352,8 @@ def _grava(
         "itens_duplicados": duplicados,
         "finalidade_conflitante": conflitantes["finalidade_conflitante"],
         "tipo_conflitante": conflitantes["tipo_conflitante"],
-        # Chaves da plataforma, lidas por `listar_sumidos` e pela checagem de reaparição (D98):
+        # Chaves da plataforma (D104): `cobertura_completa` e `hashes` são lidas por
+        # `listar_sumidos` (D98); `itens_por_fonte` fica só como registro.
         "cobertura_completa": cobertura,
         "itens_por_fonte": itens_por_fonte,
         "hashes": hashes,

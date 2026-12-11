@@ -5,6 +5,7 @@ from scraper_platform.store.catalogo import (
     FonteCatalogo,
     TipoImovelCatalogo,
     VerticalCatalogo,
+    definir_fonte_ativa,
     fonte_id_por_slug,
     sincronizar_catalogo,
 )
@@ -62,6 +63,7 @@ __all__ = [
     "aplicar_retencao",
     "atualizar_monitoramento",
     "criar_monitoramento",
+    "definir_fonte_ativa",
     "definir_fontes",
     "encerrar_verificacoes_orfas",
     "excluir_monitoramento",

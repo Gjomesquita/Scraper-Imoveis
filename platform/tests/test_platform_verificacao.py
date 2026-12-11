@@ -527,6 +527,27 @@ def test_status_com_varias_fontes_e_o_pior_entre_elas(
     assert set(stats["fontes"]) == {"olx-imoveis", "outra-fonte"}
 
 
+def test_ok_com_falha_vira_falha_e_grava_os_itens_da_fonte_boa(
+    conn: sqlite3.Connection, mon: int, rodar: Rodar, item: FabricaItem
+) -> None:
+    """D104 itens 1 e 2: status ``falha``, itens da fonte ``ok`` gravados, chaves da plataforma."""
+    boa = ResultadoFonte("olx-imoveis", "ok", "completed", {}, [item("1"), item("2")])
+    ruim = ResultadoFonte("outra-fonte", "failed", "error", {}, [])
+    r = rodar(minutos=0, resultados=[boa, ruim])
+    assert (r.status, r.itens_validos) == ("falha", 2)
+    gravados = conn.execute(
+        "SELECT a.codigo_na_fonte FROM presenca p JOIN anuncio a ON a.id = p.anuncio_id"
+        " WHERE p.monitoramento_id = ? ORDER BY 1",
+        (mon,),
+    ).fetchall()
+    assert [g[0] for g in gravados] == ["1", "2"]
+    stats = json.loads(_verificacao(conn, r.verificacao_id)["estatisticas_json"])
+    assert stats["itens_por_fonte"] == {"olx-imoveis": 2, "outra-fonte": 0}
+    assert stats["cobertura_completa"] == {"olx-imoveis": False, "outra-fonte": False}
+    assert set(stats["hashes"]) == {"olx-imoveis", "outra-fonte"}
+    assert all(h.count(":") == 1 for h in stats["hashes"].values())
+
+
 def test_contadores_somam_as_fontes_e_separam_filtro_de_defeito_de_dado(
     conn: sqlite3.Connection, mon: int, rodar: Rodar, item: FabricaItem
 ) -> None:

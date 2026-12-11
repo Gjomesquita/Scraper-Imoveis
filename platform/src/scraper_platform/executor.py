@@ -2,17 +2,20 @@
 
 Fluxo de ``executar_monitoramento``:
 
-1. ``iniciar_verificacao`` (a linha nasce com ``finalizada_em`` nulo, D103 item 3);
-2. valida de novo os ``parametros_json`` com o modelo da vertical (``valida_params``, D77);
-3. resolve as fontes: as de ``monitoramento_fonte`` ou, se vazio, todas as da vertical (I10),
-   sempre só as ativas (D101 item 4);
+1. resolve as fontes: as de ``monitoramento_fonte`` ou, se vazio, todas as da vertical (I10),
+   sempre só as ativas (D101 item 4); sem nenhuma ativa, levanta ``SemFonteAtivaError`` **sem
+   gravar verificação** (D105 item 5);
+2. ``iniciar_verificacao`` (a linha nasce com ``finalizada_em`` nulo, D103 item 3);
+3. valida de novo os ``parametros_json`` com o modelo da vertical (``valida_params``, D77) e
+   confere os hashes da spec e do ``vertical.yaml`` contra o catálogo (D105 item 3);
 4. roda ``executar_fonte`` do motor em cada fonte, uma depois da outra (a mesma fonte nunca roda
    em paralelo consigo mesma; o paralelismo entre fontes fica para a S7);
 5. converte cada ``RunResult`` em ``ResultadoFonte`` e chama ``registrar_verificacao``.
 
-Erro inesperado em qualquer passo (parâmetro inválido, spec ou catálogo desatualizado, bug):
-a verificação é fechada como ``falha`` (``falhar_verificacao``) e a exceção é **relançada**; quem
-chama (o agendador, a API) decide o que fazer com ela. Falha de rede/bloqueio de uma fonte não é
+Erro inesperado em qualquer passo depois do 2 (parâmetro inválido, spec ou catálogo
+desatualizado, bug numa fonte, D105 item 4): a verificação é fechada como ``falha``
+(``falhar_verificacao``) e a exceção é **relançada**; quem chama (o agendador, a API) decide o
+que fazer com ela. Falha de rede/bloqueio de uma fonte não é
 exceção: o motor devolve ``outcome`` ``failed`` e o store grava a verificação ``falha``/``parcial``.
 
 A função é assíncrona (o motor é) e há um invólucro síncrono, ``executar_monitoramento``, que usa
@@ -69,7 +72,7 @@ class ExecucaoError(RuntimeError):
 
 
 class SemFonteAtivaError(ExecucaoError):
-    """O monitoramento não tem nenhuma fonte ativa para rodar (D101 item 4)."""
+    """O monitoramento não tem nenhuma fonte ativa (D101 item 4); nada é gravado (D105 item 5)."""
 
 
 class CatalogoDesatualizadoError(ExecucaoError):
@@ -122,6 +125,19 @@ async def executar_monitoramento_async(
     if mon is None:
         raise LookupError(f"monitoramento {monitoramento_id} não existe")
     relogio = clock if clock is not None else agora_utc
+    # D105 item 5: sem fonte ativa, nada é gravado (o agendador não enche o banco de `falha`).
+    slugs = fontes_do_monitoramento(conn, monitoramento_id)
+    linhas = {
+        r["slug"]: r
+        for r in conn.execute(
+            "SELECT f.slug, f.ativa, f.spec_arquivo, f.spec_hash, vt.schema_hash"
+            " FROM fonte f JOIN vertical vt ON vt.id = f.vertical_id WHERE vt.id = ?",
+            (mon.vertical_id,),
+        )
+    }
+    ativas = [s for s in slugs if linhas[s]["ativa"]]
+    if not ativas:
+        raise SemFonteAtivaError(f"monitoramento {monitoramento_id}: nenhuma fonte ativa")
     verificacao_id = iniciar_verificacao(conn, monitoramento_id, origem=origem, agora=agora)
     try:
         registro = vertical if vertical is not None else descobrir_vertical(mon.vertical_slug)
@@ -136,18 +152,6 @@ async def executar_monitoramento_async(
             if registro.modelo_params is not None
             else dict(mon.parametros)
         )
-        slugs = fontes_do_monitoramento(conn, monitoramento_id)
-        linhas = {
-            r["slug"]: r
-            for r in conn.execute(
-                "SELECT f.slug, f.ativa, f.spec_arquivo, f.spec_hash, vt.schema_hash"
-                " FROM fonte f JOIN vertical vt ON vt.id = f.vertical_id WHERE vt.id = ?",
-                (mon.vertical_id,),
-            )
-        }
-        ativas = [s for s in slugs if linhas[s]["ativa"]]
-        if not ativas:
-            raise SemFonteAtivaError(f"monitoramento {monitoramento_id}: nenhuma fonte ativa")
         if hash_arquivo(registro.vertical_yaml) != linhas[ativas[0]]["schema_hash"]:
             raise CatalogoDesatualizadoError("vertical.yaml mudou depois da sincronização")
         pasta = pasta_de_specs(registro)

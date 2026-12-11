@@ -133,6 +133,8 @@ async def executar_fonte(
     clock: Callable[[], datetime] | None = None,
     max_pages: int | None = None,
     debug_html: Path | None = None,
+    relogio: Relogio | None = None,
+    rng: Random | None = None,
 ) -> RunResult:
     """Roda a busca de uma fonte e devolve o ``RunResult`` (D101).
 
@@ -140,10 +142,13 @@ async def executar_fonte(
     ``vertical.modelo_params`` quando houver (``ParamsError`` em erro). Sem ``vertical``, roda
     como ``--bruto``: sem validação, pós-processadores nem schema. Sem ``fetcher``, cria o
     ``CurlCffiFetcher`` da spec e o fecha ao fim; sem ``clock``, usa ``datetime.now(UTC)``.
-    O ``Guard`` guarda o estado de saúde só em memória, por chamada (D70).
+    O ``Guard`` guarda o estado de saúde só em memória, por chamada (D70). ``relogio`` e ``rng``
+    são repassados ao ``Guard`` (espaçamento, disjuntor, orçamento e jitter); os testes os
+    injetam para não esperar de verdade (D104, item 8). Sem eles, relógio do sistema e
+    ``Random`` novo.
     """
     validados, buscas = prepara_buscas(spec, params, vertical)
-    guard, curl = monta_guard(spec, fetcher)
+    guard, curl = monta_guard(spec, fetcher, relogio=relogio, rng=rng)
     try:
         pipeline = monta_pipeline(
             spec, validados, vertical, clock, guard=guard, debug_html=debug_html
