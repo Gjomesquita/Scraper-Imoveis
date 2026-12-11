@@ -94,3 +94,5 @@ As quatro que o plano de bootstrap exige antes do código, todas já decididas:
 | D91 | [A busca para quando o `pageIndex` devolvido difere do pedido](0091-parada-por-pageindex.md) | Decidido |
 | D92 | [Terreno é sempre venda; comércio é aluguel, mas fica de fora](0092-terreno-e-venda.md) | Decidido |
 | D93 | [Fixtures dos casos da verificação ao vivo](0093-fixtures-da-verificacao-ao-vivo.md) | Decidido |
+| D94 | [Caminho próprio por valor do parâmetro de `expand`](0094-caminho-por-valor-de-expand.md) | Decidido |
+| D95 | [Ajustes da S5c que os docs não cobriam](0095-ajustes-da-s5c.md) | Decidido |
