@@ -1,0 +1,211 @@
+"""Executa um monitoramento de ponta a ponta: motor -> ``ResultadoFonte`` -> banco (S6).
+
+Fluxo de ``executar_monitoramento``:
+
+1. ``iniciar_verificacao`` (a linha nasce com ``finalizada_em`` nulo, D103 item 3);
+2. valida de novo os ``parametros_json`` com o modelo da vertical (``valida_params``, D77);
+3. resolve as fontes: as de ``monitoramento_fonte`` ou, se vazio, todas as da vertical (I10),
+   sempre só as ativas (D101 item 4);
+4. roda ``executar_fonte`` do motor em cada fonte, uma depois da outra (a mesma fonte nunca roda
+   em paralelo consigo mesma; o paralelismo entre fontes fica para a S7);
+5. converte cada ``RunResult`` em ``ResultadoFonte`` e chama ``registrar_verificacao``.
+
+Erro inesperado em qualquer passo (parâmetro inválido, spec ou catálogo desatualizado, bug):
+a verificação é fechada como ``falha`` (``falhar_verificacao``) e a exceção é **relançada**; quem
+chama (o agendador, a API) decide o que fazer com ela. Falha de rede/bloqueio de uma fonte não é
+exceção: o motor devolve ``outcome`` ``failed`` e o store grava a verificação ``falha``/``parcial``.
+
+A função é assíncrona (o motor é) e há um invólucro síncrono, ``executar_monitoramento``, que usa
+``asyncio.run``: chame-o de código síncrono ou de uma thread (``asyncio.to_thread``, D103 item 5),
+nunca de dentro de um laço de eventos em execução; ali use ``executar_monitoramento_async``.
+A conexão SQLite deve ser a da thread que roda a função.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import sqlite3
+from collections.abc import Callable, Mapping
+from datetime import datetime
+from typing import Any
+
+from scraper_engine import (
+    Fetcher,
+    RunResult,
+    VerticalRegistrada,
+    descobrir_vertical,
+    executar_fonte,
+    load_spec,
+    load_vertical,
+    valida_params,
+)
+
+from scraper_platform.catalogo_motor import hash_arquivo, pasta_de_specs
+from scraper_platform.store import (
+    ResultadoFonte,
+    ResumoVerificacao,
+    encerrar_verificacoes_orfas,
+    falhar_verificacao,
+    fontes_do_monitoramento,
+    iniciar_verificacao,
+    obter_monitoramento,
+    registrar_verificacao,
+)
+from scraper_platform.tempo import agora_utc
+
+__all__ = [
+    "CatalogoDesatualizadoError",
+    "ExecucaoError",
+    "SemFonteAtivaError",
+    "encerrar_verificacoes_orfas",
+    "executar_monitoramento",
+    "executar_monitoramento_async",
+    "resultado_da_run",
+]
+
+
+class ExecucaoError(RuntimeError):
+    """Erro de execução que não vem do motor (catálogo, fontes)."""
+
+
+class SemFonteAtivaError(ExecucaoError):
+    """O monitoramento não tem nenhuma fonte ativa para rodar (D101 item 4)."""
+
+
+class CatalogoDesatualizadoError(ExecucaoError):
+    """O arquivo da spec ou do schema mudou depois da última sincronização do catálogo.
+
+    Rodar assim gravaria o hash antigo (e a contagem de sumiço, D98, ficaria errada): rode
+    ``sincronizar_catalogo_da_vertical`` antes.
+    """
+
+
+def resultado_da_run(slug: str, vertical_slug: str, run: RunResult) -> ResultadoFonte:
+    """``RunResult`` -> ``ResultadoFonte``.
+
+    - ``fonte_slug``: ``slug`` do catálogo; ``outcome`` e ``stop_reason``: os da run;
+    - ``estatisticas``: ``run.estatisticas(fonte=slug, vertical=vertical_slug)`` inteiro (D63,
+      D69, D75), incluindo ``requisicoes``, ``disjuntor`` e ``descartados_por_motivo``;
+    - ``itens``: ``run.itens``; ``requisicoes``: ``[r.como_dict() for r in run.requisicoes]``.
+    """
+    return ResultadoFonte(
+        fonte_slug=slug,
+        outcome=run.outcome,
+        stop_reason=run.stop_reason,
+        estatisticas=run.estatisticas(fonte=slug, vertical=vertical_slug),
+        itens=run.itens,
+        requisicoes=[r.como_dict() for r in run.requisicoes],
+    )
+
+
+async def executar_monitoramento_async(
+    conn: sqlite3.Connection,
+    monitoramento_id: int,
+    *,
+    origem: str,
+    agora: datetime,
+    fetcher: Fetcher | None = None,
+    fetcher_por_fonte: Mapping[str, Fetcher] | None = None,
+    vertical: VerticalRegistrada | None = None,
+    clock: Callable[[], datetime] | None = None,
+    max_pages: int | None = None,
+) -> ResumoVerificacao:
+    """Roda o monitoramento e grava a verificação (ver o docstring do módulo).
+
+    ``agora`` é o início da verificação (``iniciada_em``); ``clock`` é o relógio do motor
+    (``coletado_em`` dos itens) e do fim da verificação, padrão o horário real em UTC.
+    ``fetcher_por_fonte`` (slug -> ``Fetcher``) tem precedência sobre ``fetcher``; sem nenhum
+    dos dois, o motor cria o ``CurlCffiFetcher`` da spec (rede real). Sem ``vertical``, ela é
+    descoberta pelo entry point (D55). ``max_pages`` sobrescreve o teto da spec.
+    """
+    mon = obter_monitoramento(conn, monitoramento_id)
+    if mon is None:
+        raise LookupError(f"monitoramento {monitoramento_id} não existe")
+    relogio = clock if clock is not None else agora_utc
+    verificacao_id = iniciar_verificacao(conn, monitoramento_id, origem=origem, agora=agora)
+    try:
+        registro = vertical if vertical is not None else descobrir_vertical(mon.vertical_slug)
+        schema = load_vertical(registro.vertical_yaml)
+        if schema.vertical != mon.vertical_slug:
+            raise ExecucaoError(
+                f"a vertical informada é {schema.vertical!r}, "
+                f"o monitoramento é de {mon.vertical_slug!r}"
+            )
+        params: dict[str, Any] = (
+            valida_params(registro.modelo_params, mon.parametros)
+            if registro.modelo_params is not None
+            else dict(mon.parametros)
+        )
+        slugs = fontes_do_monitoramento(conn, monitoramento_id)
+        linhas = {
+            r["slug"]: r
+            for r in conn.execute(
+                "SELECT f.slug, f.ativa, f.spec_arquivo, f.spec_hash, vt.schema_hash"
+                " FROM fonte f JOIN vertical vt ON vt.id = f.vertical_id WHERE vt.id = ?",
+                (mon.vertical_id,),
+            )
+        }
+        ativas = [s for s in slugs if linhas[s]["ativa"]]
+        if not ativas:
+            raise SemFonteAtivaError(f"monitoramento {monitoramento_id}: nenhuma fonte ativa")
+        if hash_arquivo(registro.vertical_yaml) != linhas[ativas[0]]["schema_hash"]:
+            raise CatalogoDesatualizadoError("vertical.yaml mudou depois da sincronização")
+        pasta = pasta_de_specs(registro)
+        resultados: list[ResultadoFonte] = []
+        for slug in ativas:
+            caminho = pasta / linhas[slug]["spec_arquivo"]
+            if hash_arquivo(caminho) != linhas[slug]["spec_hash"]:
+                raise CatalogoDesatualizadoError(
+                    f"spec {caminho.name} mudou depois da sincronização"
+                )
+            run = await executar_fonte(
+                load_spec(caminho),
+                params,
+                vertical=registro,
+                fetcher=(fetcher_por_fonte or {}).get(slug, fetcher),
+                clock=clock,
+                max_pages=max_pages,
+            )
+            resultados.append(resultado_da_run(slug, schema.vertical, run))
+    except BaseException as exc:
+        falhar_verificacao(
+            conn, verificacao_id, f"{type(exc).__name__}: {exc}", agora=max(relogio(), agora)
+        )
+        raise
+    return registrar_verificacao(
+        conn,
+        monitoramento_id,
+        resultados,
+        origem=origem,
+        agora=agora,
+        verificacao_id=verificacao_id,
+        finalizada_em=max(relogio(), agora),
+    )
+
+
+def executar_monitoramento(
+    conn: sqlite3.Connection,
+    monitoramento_id: int,
+    *,
+    origem: str,
+    agora: datetime,
+    fetcher: Fetcher | None = None,
+    fetcher_por_fonte: Mapping[str, Fetcher] | None = None,
+    vertical: VerticalRegistrada | None = None,
+    clock: Callable[[], datetime] | None = None,
+    max_pages: int | None = None,
+) -> ResumoVerificacao:
+    """Invólucro síncrono de ``executar_monitoramento_async`` (``asyncio.run``)."""
+    return asyncio.run(
+        executar_monitoramento_async(
+            conn,
+            monitoramento_id,
+            origem=origem,
+            agora=agora,
+            fetcher=fetcher,
+            fetcher_por_fonte=fetcher_por_fonte,
+            vertical=vertical,
+            clock=clock,
+            max_pages=max_pages,
+        )
+    )
