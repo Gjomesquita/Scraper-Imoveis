@@ -10,6 +10,7 @@ import re
 from datetime import date
 from pathlib import Path
 from typing import Any, Literal
+from urllib.parse import quote, urlsplit
 
 import yaml
 from pydantic import (
@@ -330,6 +331,32 @@ class SearchSpec(_SpecModel):
             segmentos.extend(proprio)
         return [m for seg in segmentos for m in MARCADOR.findall(seg)]
 
+    def caminhos_literais(self, base_url: str) -> list[str]:
+        """Início literal do caminho de cada busca possível, sob ``base_url`` (D96).
+
+        Um por lista de segmentos (``path`` e cada caminho próprio): os primeiros segmentos sem
+        marcador, juntos ao caminho da ``base_url``. Se um segmento com marcador interrompe a
+        lista, o resultado termina em ``/`` (o caminho continua, e o resto não é conferido);
+        lista que começa por marcador não gera entrada.
+        """
+        raiz = urlsplit(base_url).path.rstrip("/")
+        resultado: list[str] = []
+        for segmentos in [self.path, *self.caminhos_alternativos().values()]:
+            literais: list[str] = []
+            interrompido = False
+            for seg in segmentos:
+                if "{" in seg:
+                    interrompido = True
+                    break
+                limpo = quote(seg, safe="/-_.~").strip("/")
+                if limpo:
+                    literais.append(limpo)
+            if interrompido and not literais:
+                continue
+            caminho = "/".join([raiz, *literais])
+            resultado.append(caminho + "/" if interrompido else caminho)
+        return resultado
+
     @model_validator(mode="after")
     def _referencias(self) -> SearchSpec:
         no_caminho = set(self.params_do_caminho())
@@ -346,6 +373,11 @@ class SearchSpec(_SpecModel):
                 f"expand_paths de parâmetros que não são o de expand: {', '.join(fora)}"
             )
         for valor, proprio in self.caminhos_alternativos().items():
+            if not proprio:
+                raise ValueError(
+                    f"expand_paths.{self.expand}.{valor}: lista de segmentos vazia "
+                    "(a busca iria só para a base_url)"
+                )
             for seg in proprio:
                 for m in MARCADOR.findall(seg):
                     if m == self.expand and m in self.maps and valor not in self.maps[m]:
@@ -400,6 +432,15 @@ class SourceSpec(_SpecModel):
             raise ValueError(f"identity {self.identity!r} não é um campo de fields")
         if self.search is not None and (self.search.base_url or self.base_url) is None:
             raise ValueError("search sem base_url (nem em search nem na raiz da spec)")
+        if self.search is not None and self.fetch.guards.allowed_path_prefixes:
+            prefixos = tuple(self.fetch.guards.allowed_path_prefixes)
+            base = self.search.base_url or self.base_url or ""
+            for caminho in self.search.caminhos_literais(base):
+                if not caminho.startswith(prefixos):
+                    raise ValueError(
+                        f"search monta o caminho {caminho!r}, fora de "
+                        f"fetch.guards.allowed_path_prefixes ({', '.join(prefixos)})"
+                    )
         if self.pagination is not None and self.search is None:
             raise ValueError("pagination exige o bloco search")
         if (

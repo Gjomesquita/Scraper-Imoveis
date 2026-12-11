@@ -298,6 +298,53 @@ def test_caminho_proprio_invalido_na_carga(search: dict[str, Any], trecho: str) 
         spec_com_caminhos(**search)
 
 
+def test_expand_paths_com_lista_vazia_e_recusado() -> None:
+    with pytest.raises(SpecError, match="lista de segmentos vazia"):
+        spec_com_caminhos(expand_paths={"formatos": {"digital": []}})
+
+
+def spec_com_guardas(prefixos: list[str], **search: Any) -> SourceSpec:
+    bloco = {**json.loads(json.dumps(BLOCOS["search"])), "expand_paths": EXPAND_PATHS, **search}
+    fetch = {"guards": {"allowed_path_prefixes": prefixos}}
+    return spec_busca(search=bloco, fetch=fetch)
+
+
+def test_caminho_proprio_fora_dos_prefixos_e_recusado() -> None:
+    # EXPAND_PATHS: digital -> /livros/ebooks/{genero}; capa_dura -> /livros/especiais/...
+    with pytest.raises(SpecError, match="/livros/ebooks/"):
+        spec_com_guardas(["/livros/generos/", "/livros/especiais/"])
+
+
+def test_path_fora_dos_prefixos_e_recusado() -> None:
+    with pytest.raises(SpecError, match="fora de fetch.guards.allowed_path_prefixes"):
+        spec_com_guardas(
+            ["/livros/ebooks/", "/livros/especiais/"], path=["fixo", "{genero}", "{formatos}"]
+        )
+
+
+def test_caminhos_dentro_dos_prefixos_sao_aceitos() -> None:
+    spec = spec_com_guardas(
+        ["/livros/ebooks/", "/livros/especiais/", "/livros/fixo/"], path=["fixo", "{formatos}"]
+    )
+    assert spec.search is not None
+    assert spec.search.caminhos_literais(BASE) == [
+        "/livros/fixo/",
+        "/livros/ebooks/",
+        "/livros/especiais/",
+    ]
+
+
+def test_sem_prefixos_declarados_nada_e_conferido() -> None:
+    assert spec_com_guardas([], path=["fixo", "{formatos}"]) is not None
+
+
+def test_caminho_que_comeca_por_marcador_nao_e_conferido() -> None:
+    # path = ["{genero}", ...] e "{formatos}"-primeiro: nenhum início literal a conferir
+    spec = spec_com_guardas(["/qualquer/"], expand_paths={"formatos": {"digital": ["{genero}"]}})
+    assert spec.search is not None
+    assert spec.search.caminhos_literais(BASE) == []
+
+
 def test_buscas_com_caminho_proprio_ficam_nos_guardas_da_spec() -> None:
     """Nenhuma URL montada (com ou sem caminho próprio) sai dos hosts e prefixos da spec."""
     spec = spec_com_caminhos()
