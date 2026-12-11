@@ -7,6 +7,10 @@ trocado por um que falha se for criado; o relógio é falso (nenhuma espera real
 
 ``min_bytes`` (D76): a spec exige 200000 bytes por página e as fixtures reduzidas são menores;
 cada corpo servido é completado com um comentário HTML até ``min_bytes`` (a spec não muda).
+
+``pageIndex`` (D91): as fixtures do primeiro lote são todas da página 1; servidas como página
+``n`` de uma busca, o ``pageIndex`` do corpo vira ``n`` (``servida``). As do lote de 2026-12-10
+(com ``pagina_pedida`` no meta) são servidas como estão.
 """
 
 from __future__ import annotations
@@ -14,8 +18,10 @@ from __future__ import annotations
 import io
 import json
 import random
+import re
 from pathlib import Path
 from typing import Any
+from urllib.parse import parse_qs, urlsplit
 
 import pytest
 from scraper_engine import FakeFetcher, load_spec
@@ -26,6 +32,7 @@ VERTICAL = RAIZ / "verticals" / "imoveis"
 SPEC = VERTICAL / "src" / "scraper_imoveis" / "sources" / "olx-imoveis.yaml"
 FIXTURES = VERTICAL / "tests" / "fixtures" / "olx"
 MIN_BYTES = load_spec(SPEC).fetch.guards.min_bytes
+_PAGE_INDEX = re.compile(rb'pageIndex\\":\d+')
 OLX = "https://www.olx.com.br/imoveis"
 
 
@@ -58,10 +65,22 @@ def acolchoa(caso: str) -> bytes:
     return corpo + b"<!-- enchimento de teste: min_bytes da spec (D76) " + enchimento + b" -->"
 
 
+def servida(caso: str, url: str) -> bytes:
+    """Corpo acolchoado; nas fixtures do primeiro lote, ``pageIndex`` = valor de ``o`` (D91)."""
+    corpo = acolchoa(caso)
+    meta = json.loads((FIXTURES / caso / "page.meta.json").read_text(encoding="utf-8"))
+    if "pagina_pedida" in meta:
+        return corpo
+    pedido = parse_qs(urlsplit(url).query).get("o", ["1"])[0]
+    corpo, n = _PAGE_INDEX.subn(b'pageIndex\\":' + pedido.encode(), corpo)
+    assert n == 1, caso
+    return corpo
+
+
 def scrape(
     params: dict[str, Any], paginas: dict[str, str], *args: str
 ) -> tuple[int, list[dict[str, Any]], dict[str, Any], FakeFetcher]:
-    fetcher = FakeFetcher({u: acolchoa(c) for u, c in paginas.items()})
+    fetcher = FakeFetcher({u: servida(c, u) for u, c in paginas.items()})
     out, err = io.BytesIO(), io.StringIO()
     codigo = main(
         ["scrape", "--spec", str(SPEC), "--params", json.dumps(params), *args],
@@ -122,3 +141,55 @@ def test_max_pages_e_duas_buscas_por_tipo() -> None:
     assert [b["stop_reason"] for b in stats["buscas"]] == ["max_pages", "completed"]
     assert len(itens) == len({i["codigo_na_fonte"] for i in itens})
     assert stats["duplicados"] > 0
+
+
+# ---------------------------------------------------------------- verificação de 2026-12-10
+
+
+def test_lancamentos_injetados_nao_saem_na_busca() -> None:
+    """D87: a página real com os 7 lançamentos injetados devolve só os 43 aluguéis."""
+    url = f"{OLX}/aluguel/apartamentos/estado-sp"
+    params = {"finalidade": "aluguel", "uf": "SP", "tipos": ["apartamento"]}
+    codigo, itens, stats, _ = scrape(
+        params, {url: "lancamento_injetado_aluguel"}, "--max-pages", "1"
+    )
+    assert codigo == 0
+    assert stats["outcome"] == "ok"
+    assert stats["descartados_por_motivo"]["exclude:lancamento_injetado"] == 7
+    golden = FIXTURES / "lancamento_injetado_aluguel" / "expected_imoveis.jsonl"
+    esperado = [json.loads(x) for x in golden.read_text(encoding="utf-8").splitlines()]
+    sem = [{k: v for k, v in i.items() if k != "coletado_em"} for i in itens]
+    assert sem == [{k: v for k, v in i.items() if k != "coletado_em"} for i in esperado]
+
+
+def test_fallback_silencioso_por_url_nao_vira_resultado() -> None:
+    """D90: slug de cidade inventado servido com o Brasil inteiro é ``unexpected_redirect``."""
+    url = f"{OLX}/aluguel/estado-sp/sao-paulo-e-regiao/outras-cidades/cidade-inexistente-xyz"
+    codigo, itens, stats, fetcher = scrape({}, {url: "fallback_slug_inexistente"}, "--url", url)
+    assert fetcher.calls == [url]
+    assert itens == []
+    assert stats["falhas_por_tipo"] == {"unexpected_redirect": 1}
+    assert (codigo, stats["outcome"]) == (2, "failed")  # D53
+
+
+def test_teto_de_pagina_encerra_a_busca() -> None:
+    """D91: a página 2 servida com ``pageIndex`` 100 encerra a busca sem ser aproveitada."""
+    url = f"{OLX}/aluguel/estado-sp"
+    paginas = {url: "aluguel_pagina_completa", f"{url}?o=2": "teto_de_pagina"}
+    codigo, itens, stats, fetcher = scrape({"finalidade": "aluguel", "uf": "SP"}, paginas)
+    assert codigo == 0
+    assert fetcher.calls == [url, f"{url}?o=2"]
+    assert stats["avisos"] == {"pagina_diferente_da_pedida": 1}
+    assert (stats["outcome"], stats["stop_reason"]) == ("ok", "completed")
+    assert len(itens) == 50
+
+
+def test_terreno_por_url_sai_como_venda() -> None:
+    """D92: com --url na listagem de terrenos, os itens saem como venda (a busca por
+    ``--params`` ainda não monta essa URL: pendência)."""
+    url = f"{OLX}/terrenos/estado-sp"
+    codigo, itens, stats, _ = scrape({}, {url: "terrenos_pagina_completa"}, "--url", url)
+    assert (codigo, stats["outcome"], len(itens)) == (0, "ok", 43)
+    assert {(i["finalidade"], i["atributos"]["tipo_imovel"]) for i in itens} == {
+        ("venda", "terreno")
+    }

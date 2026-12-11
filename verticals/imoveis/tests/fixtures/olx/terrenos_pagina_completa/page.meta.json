@@ -1,0 +1,45 @@
+{
+  "versao_redutor": "1.0.0",
+  "caso": "terrenos_pagina_completa",
+  "descricao": "Página 1 de terrenos (SP, categoria 1100): 43 itens 'Terrenos' e os 7 lançamentos injetados (apartamentos com a categoria da página).",
+  "sintetico": false,
+  "data_captura": "2026-12-10",
+  "entrada": "live-2026-12-10/run3/pagina-002.html",
+  "entrada_sha256": "6086b74b87e969acc677a6127cf0e930e3ac9c3ea33eb48dedf6fdee6d3f77d3",
+  "categoria_id": "1100",
+  "pagina": 1,
+  "parametros_busca": {
+    "caminho": "/imoveis/terrenos/estado-sp",
+    "consulta": {}
+  },
+  "total_de_anuncios": 298681,
+  "tamanho_pagina": 50,
+  "itens": 50,
+  "slots": 7,
+  "origem": "página inteira capturada ao vivo (docs/fontes/olx-imoveis.md, seção 'Verificação de 2026-12-10')",
+  "pagina_pedida": 1,
+  "caminho_canonico": "/imoveis/terrenos/estado-sp",
+  "exercita": [
+    "D92: categoria 1100 é venda (terreno)",
+    "D88: tipo_conflitante (apartamento na categoria de terrenos) nos ids_injetados",
+    "D87: exclude lancamento_injetado nos ids_injetados"
+  ],
+  "ids_injetados": [
+    9000000317,
+    9000000324,
+    9000000331,
+    9000000338,
+    9000000345,
+    9000000352,
+    9000000359
+  ],
+  "posicoes_injetados": [
+    6,
+    13,
+    20,
+    27,
+    34,
+    41,
+    48
+  ]
+}

@@ -10,15 +10,23 @@ espera real).
 6 a 66 KB. Em vez de mudar a spec, cada corpo servido é **completado com um comentário HTML**
 (``acolchoa``) até ``min_bytes``; o payload e os itens não mudam. Um teste confere que, sem o
 enchimento, o guarda recusa a página (``payload_missing``), ou seja, o guarda continua ligado.
+
+``pageIndex`` (D91): as fixtures do primeiro lote são todas da página 1. Quando uma delas faz o
+papel da página ``n`` de uma busca, o ``pageIndex`` do corpo servido vira ``n`` (``servida``);
+sem isso a busca pararia nela com ``pagina_diferente_da_pedida``. As fixtures do lote de
+2026-12-10 (com ``pagina_pedida`` no meta) são servidas como estão.
 """
 
 from __future__ import annotations
 
 import asyncio
+import json
 import random
+import re
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
+from urllib.parse import parse_qs, urlsplit
 
 import pytest
 from scraper_engine import (
@@ -262,13 +270,33 @@ def acolchoa(caso: str) -> bytes:
     )
 
 
+_PAGE_INDEX = re.compile(rb'pageIndex\\":\d+')
+
+
+def servida(caso: str, url: str) -> bytes:
+    """Corpo acolchoado; nas fixtures do primeiro lote, ``pageIndex`` = página pedida (D91)."""
+    corpo = acolchoa(caso)
+    meta = json.loads((FIXTURES / caso / "page.meta.json").read_text(encoding="utf-8"))
+    if "pagina_pedida" in meta:
+        return corpo
+    assert SPEC.pagination is not None
+    pedido = parse_qs(urlsplit(url).query).get(SPEC.pagination.param, [str(SPEC.pagination.start)])
+    novo = b'pageIndex\\":' + pedido[0].encode()
+    corpo, n = _PAGE_INDEX.subn(novo, corpo)
+    assert n == 1, caso
+    return corpo
+
+
 def rodar_busca(
-    params: dict[str, Any], paginas: dict[str, str], max_pages: int | None = None, cru: bool = False
+    params: dict[str, Any],
+    paginas: dict[str, str],
+    max_pages: int | None = None,
+    cru: bool = False,
 ) -> tuple[RunResult, FakeFetcher, RelogioFalso]:
     """``paginas``: URL -> caso de fixture. URL fora do mapa responde 404."""
     validados = valida_params(ParamsImoveis, params)
     corpos = {
-        u: (FIXTURES / c / "page.html").read_bytes() if cru else acolchoa(c)
+        u: (FIXTURES / c / "page.html").read_bytes() if cru else servida(c, u)
         for u, c in paginas.items()
     }
     fetcher = FakeFetcher(corpos)
@@ -383,3 +411,68 @@ def test_buscas_com_o_mesmo_conjunto_geram_identical_result_set() -> None:
     )
     assert res.avisos == {"identical_result_set": 1}
     assert (res.outcome, len(res.itens), res.duplicados) == ("ok", 5, 5)
+
+
+# ---------------------------------------------------------------- verificação de 2026-12-10
+
+
+def test_spec_da_olx_declara_exclusao_canonico_e_indice() -> None:
+    """D87, D90, D91: a spec da OLX usa os mecanismos genéricos do engine."""
+    ext = SPEC.extract
+    assert [r.motivo for r in ext.exclude] == ["lancamento_injetado"]
+    quando = ext.exclude[0].quando
+    assert (quando.from_, quando.name_key, quando.value_key, quando.name) == (
+        "properties",
+        "name",
+        "value",
+        "property_developer_name",
+    )
+    assert quando.operador() == ("exists", True)
+    assert (ext.canonical_key, ext.page_index_key) == ("canonicalUrl", "pageIndex")
+
+
+def test_busca_de_aluguel_nao_traz_os_lancamentos_injetados() -> None:
+    """D87: na página real com os 7 injetados, a busca devolve só os 43 aluguéis."""
+    res, fetcher, _ = rodar_busca(
+        {"finalidade": "aluguel", "uf": "SP", "tipos": ["apartamento"]},
+        {APTO: "lancamento_injetado_aluguel"},
+        max_pages=1,
+    )
+    assert fetcher.calls == [APTO]  # canonicalUrl e pageIndex coerentes com o pedido
+    assert (res.outcome, res.erros, res.avisos) == ("ok", [], {})
+    assert res.descartados_por_motivo == {"sem:listId": 7, "exclude:lancamento_injetado": 7}
+    assert len(res.itens) == 43
+    assert {i["finalidade"] for i in res.itens} == {"aluguel"}
+    assert max(i["preco_aluguel_cent"] for i in res.itens) < 289_880_00
+
+
+def test_pagina_de_outra_busca_e_unexpected_redirect() -> None:
+    """D90: a página de apartamentos servida no lugar de casas nunca vira resultado."""
+    res, _, _ = rodar_busca(
+        {"finalidade": "aluguel", "uf": "SP", "tipos": ["casa"]},
+        {CASA: "lancamento_injetado_aluguel"},
+    )
+    assert res.itens == []
+    assert [p.tipo for p in res.paginas] == ["unexpected_redirect"]
+    assert res.falhas_por_tipo == {"unexpected_redirect": 1}
+    assert res.outcome == "failed"
+
+
+def test_teto_de_pagina_encerra_a_busca_sem_aproveitar_a_pagina() -> None:
+    """D91: a página 2 servida com ``pageIndex`` 100 encerra a busca, sem erro."""
+    res, fetcher, _ = rodar_busca(
+        {"finalidade": "aluguel", "uf": "SP"},
+        {ALUGUEL: "aluguel_pagina_completa", f"{ALUGUEL}?o=2": "teto_de_pagina"},
+    )
+    assert fetcher.calls == [ALUGUEL, f"{ALUGUEL}?o=2"]
+    assert res.avisos == {"pagina_diferente_da_pedida": 1}
+    assert (res.outcome, res.stop_reason, res.erros) == ("ok", "completed", [])
+    assert len(res.itens) == 50  # só os da página 1
+
+
+def test_busca_de_terreno_ainda_nao_tem_url() -> None:
+    """D92 pede /imoveis/terrenos/estado-{uf}, sem o segmento da finalidade; o bloco
+    ``search`` do engine não monta esse caminho só para terreno. O modelo aceita, a spec não
+    mapeia e o engine recusa ao montar a URL (pendência)."""
+    with pytest.raises(ParamsError, match="não tem caminho na spec"):
+        urls(finalidade="venda", uf="SP", tipos=["terreno"])

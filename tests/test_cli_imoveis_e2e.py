@@ -18,6 +18,10 @@ VERTICAL = RAIZ / "verticals" / "imoveis"
 SPEC = VERTICAL / "src" / "scraper_imoveis" / "sources" / "olx-imoveis.yaml"
 FIXTURES = VERTICAL / "tests" / "fixtures" / "olx"
 CASOS = sorted(p.name for p in FIXTURES.iterdir() if p.is_dir())
+#: Fixtures cujo golden mostra a conferência da página servida (D90, D91): por ``file://`` o
+#: engine não confere canônico nem índice (D68, D90), então ficam fora da comparação abaixo e
+#: são cobertas em processo, por http, em ``test_cli_imoveis_busca.py``.
+CONFERIDAS_SO_POR_HTTP = {"fallback_slug_inexistente", "teto_de_pagina"}
 ISO_UTC = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$")
 
 
@@ -38,7 +42,7 @@ def sem_coleta(item: dict[str, object]) -> dict[str, object]:
     return copia
 
 
-@pytest.mark.parametrize("caso", CASOS)
+@pytest.mark.parametrize("caso", [c for c in CASOS if c not in CONFERIDAS_SO_POR_HTTP])
 def test_cli_reproduz_o_golden_da_vertical(caso: str) -> None:
     proc = scrape("--url", (FIXTURES / caso / "page.html").as_uri())
     assert proc.returncode == 0, proc.stderr.decode("utf-8", "replace")
@@ -78,8 +82,10 @@ def test_cli_recusa_http_fora_do_host_da_spec() -> None:
 @pytest.mark.parametrize(
     ("params", "trecho"),
     [
-        ({"finalidade": "venda", "uf": "SP", "tipos": ["terreno"]}, "D79"),
-        ({"finalidade": "aluguel", "uf": "SP", "tipos": ["comercial"]}, "D79"),
+        ({"finalidade": "aluguel", "uf": "SP", "tipos": ["terreno"]}, "D92"),
+        ({"finalidade": "aluguel", "uf": "SP", "tipos": ["comercial"]}, "D92"),
+        # D92 aceita terreno, mas o bloco search não monta /imoveis/terrenos/estado-{uf}
+        ({"finalidade": "venda", "uf": "SP", "tipos": ["terreno"]}, "não tem caminho na spec"),
         ({"finalidade": "aluguel"}, "uf"),
         ({"uf": "SP"}, "finalidade"),
         ({"finalidade": "venda", "uf": "SP", "preco_min_cent": "1500"}, "preco_min_cent"),

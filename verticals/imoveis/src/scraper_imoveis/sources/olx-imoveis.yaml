@@ -5,10 +5,11 @@ name: OLX Imóveis
 base_url: https://www.olx.com.br/imoveis   # D37: a plataforma deriva o domínio (espaçamento e disjuntor) daqui
 vertical: imoveis                          # o schema da vertical (campos, tipos, enums) é o arquivo da vertical, não desta spec
 robots_policy: ignore          # D17: decisão consciente do usuário, uso local
-last_verified: 2026-12-03
+last_verified: 2026-12-10      # verificação ao vivo (docs/fontes/olx-imoveis.md, D87 a D93)
 
 # D65/D76: só o que difere dos padrões do engine (que já seguem a D35). Valores do estudo S2,
-# seção 7; ainda não calibrados com requisição real (docs/fontes/olx-imoveis.md).
+# seção 7; conferidos na verificação de 2026-12-10 (docs/fontes/olx-imoveis.md, "Calibração":
+# páginas de 785 KB a 1,03 MB, latência de 496 a 1.100 ms, pelo menos 42 itens por página).
 fetch:
   impersonate: chrome110       # D73; PoC-1 e PoC-3 passaram com ele
   guards:
@@ -22,7 +23,8 @@ fetch:
 # [V] verificado nas fixtures/PoCs; [NV] não verificado.
 # Só vão para a URL categoria (finalidade), tipo, UF, faixa de preço e página (D79); quartos,
 # área, vagas, cidade e bairro são filtrados depois da extração pela vertical (D20, D50, D79).
-# Sem ordenação (D79: `sp` x `sf` [NV]). Conferência da página servida adiada (D83).
+# Sem ordenação (D79: `sp` x `sf` [NV]). A página servida é conferida pelo `canonicalUrl` (D90,
+# `extract.canonical_key`) e pelo `pageIndex` (D91, `extract.page_index_key`).
 # Exemplo: {"finalidade": "aluguel", "uf": "SP", "tipos": ["apartamento"],
 #           "preco_min_cent": 150000, "preco_max_cent": 400000}
 #   -> https://www.olx.com.br/imoveis/aluguel/apartamentos/estado-sp?ps=1500&pe=4000
@@ -34,8 +36,12 @@ search:
   maps:
     finalidade: { venda: venda, aluguel: aluguel }      # [V] 1001 imoveis/venda, 1002 imoveis/aluguel (S1 2.1)
     # [V] friendlyPath de realestatetype 1020/1040, em venda e aluguel (S1 2.2). Sem tipo, a
-    # categoria inteira (D80). terreno e comercial são recusados pelo modelo (D79); "outro" não
-    # tem caminho e o engine recusa.
+    # categoria inteira (D80). comercial é recusado pelo modelo (D79, D92) e "outro" também (D85).
+    # terreno é aceito pelo modelo (só com venda, D92), mas a URL dele, /imoveis/terrenos/estado-{uf}
+    # [V] (verificação de 2026-12-10), não tem o segmento da finalidade: o bloco `search` monta
+    # cada segmento separado e não sabe trocar `venda` por `terrenos` só quando o tipo é terreno.
+    # Sem entrada aqui, o engine recusa terreno ao montar a URL ("não tem caminho na spec");
+    # com --url .../imoveis/terrenos/estado-{uf}, os itens saem como venda (D92). Pendência.
     tipos: { apartamento: apartamentos, casa: casas }
     # D23: UF em maiúsculas nos parâmetros (como a coluna `uf`); na URL, `estado-{uf}` em
     # minúsculas. Formato [V] (S1 1.3: estado-sp requisitado; estado-rj, estado-pr, estado-ba,
@@ -76,13 +82,15 @@ search:
     pe: { param: preco_max_cent, convert: cents_to_units_ceil }
 
 # D81: a 1ª página vai sem `o`; a página n leva o=n [V] (PoC-1: A sem `o` = pageIndex 1; D com
-# o=2 = pageIndex 2). Teto: max_pages do engine (3, D81) ou --max-pages; o teto de 100 do
-# paginador da OLX é [V] no HTML e [NV] no comportamento (S1 5.2, R5).
+# o=2 = pageIndex 2). Teto: max_pages do engine (3, D81) ou --max-pages. O teto de 100 da OLX é
+# [V] (verificação de 2026-12-10: o=101 serviu pageIndex 100 em silêncio); a busca para pelo
+# `extract.page_index_key` (D91).
 pagination:
   param: o
   start: 1
 
-# D82: identidade na run = listId [V] (S1 3.4); repetidos entre páginas (janela deslizante) são descartados.
+# D82: identidade na run = listId [V] (S1 3.4); repetidos entre páginas são descartados. Na
+# verificação de 2026-12-10, os "repetidos entre páginas" eram os lançamentos injetados (D87).
 identity: codigo_na_fonte
 
 expect:
@@ -94,9 +102,21 @@ extract:
   items_key: ads               # array "ads":[...] dentro do payload
   # A OLX intercala slots de publicidade (só têm advertisingId). Descartar.
   require: [listId]
+  # D87 (camada 1): 7 anúncios de lançamento injetados nas posições 6, 13, 20, 27, 34, 41 e 48
+  # de toda listagem, com o listingCategoryId da página e preço de venda (verificação de
+  # 2026-12-10). O sinal é a propriedade property_developer_name. Saem como
+  # exclude:lancamento_injetado e não contam no min_valid_ratio.
+  exclude:
+    - motivo: lancamento_injetado
+      quando: { from: properties, name_key: name, value_key: value, name: property_developer_name }
   # D35: totalOfAds separa "zero legítimo" de falha; pageSize diz quantas páginas pedir.
   total_key: totalOfAds
   page_size_key: pageSize
+  # D90: caminho de canonicalUrl coerente com o pedido; senão unexpected_redirect (fallback
+  # silencioso: slug de cidade inventado serviu /imoveis/aluguel, o Brasil inteiro).
+  canonical_key: canonicalUrl
+  # D91: pageIndex diferente do pedido (o=101 serviu 100) encerra a busca sem aproveitar a página.
+  page_index_key: pageIndex
 
 # Nomes dos campos = nomes das colunas de `anuncio`/`oferta` (docs/plano/07-dicionario-de-dados.md,
 # seções 4.4 e 4.5). Campo sem coluna própria (renovado_ha_s, categoria_id) sai daqui com nome próprio
@@ -124,7 +144,8 @@ fields:
   destaque_fonte:       { path: isFeatured }
   destaque_imobiliario: { path: hasRealEstateHighlight }
   fixado_topo:          { path: fixedOnTop }
-  # D32: finalidade vem do campo estruturado listingCategoryId (1001 = venda, 1002 = aluguel).
+  # D32: finalidade vem do campo estruturado listingCategoryId (1001 = venda, 1002 = aluguel;
+  # 1100 = terreno, venda, D92; 1120 = comércio, sem finalidade até decisão nova, D92).
   # Sem coluna na `oferta`: depois de definir a finalidade, o pós-processador o move para `atributos` (D39).
   categoria_id: { path: listingCategoryId, parse: [str] }
 

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import inspect
+import json
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -32,6 +33,8 @@ FIXTURES = Path(__file__).parent / "fixtures" / "olx"
 CASOS = sorted(p.name for p in FIXTURES.iterdir() if p.is_dir())
 RELOGIO = datetime(2026, 12, 7, 12, 0, 0, tzinfo=UTC)
 URL = "https://fixture.invalid/pagina"
+#: Fixtures cuja página nunca vira resultado: o canônico não confere com o pedido (D90).
+REDIRECIONADAS = {"fallback_slug_inexistente"}
 CRIADOS_PELO_POS = {"finalidade", "preco_venda_cent", "preco_aluguel_cent", "total_mensal_cent"}
 
 pipeline_novo = pytest.mark.skipif(
@@ -62,20 +65,29 @@ def test_vertical_declara_exatamente_o_item_final() -> None:
     assert set(vertical.atributos) == da_spec | sem_coluna
 
 
+def url_da_fixture(caso: str) -> str:
+    """URL pedida registrada no meta (D93), para o ``canonicalUrl`` conferir (D90); as
+    fixtures sem ``canonicalUrl`` no payload não são conferidas e usam ``URL``."""
+    meta = json.loads((FIXTURES / caso / "page.meta.json").read_text(encoding="utf-8"))
+    caminho = (meta.get("parametros_busca") or {}).get("caminho")
+    return URL if caminho is None else f"https://www.olx.com.br{caminho}"
+
+
 def rodar(caso: str, params: dict[str, Any] | None = None) -> Any:
+    url = url_da_fixture(caso)
     pipeline = Pipeline(
         load_spec(caminho_spec("olx-imoveis")),
-        FakeFetcher({URL: FIXTURES / caso / "page.html"}),
+        FakeFetcher({url: FIXTURES / caso / "page.html"}),
         lambda: RELOGIO,
         posprocessadores=POSPROCESSADORES,
         vertical=load_vertical(caminho_vertical()),
         params=params,
     )
-    return asyncio.run(pipeline.run(URL))
+    return asyncio.run(pipeline.run(url))
 
 
 @pipeline_novo
-@pytest.mark.parametrize("caso", CASOS)
+@pytest.mark.parametrize("caso", [c for c in CASOS if c not in REDIRECIONADAS])
 def test_fixtures_respeitam_o_schema_da_vertical(caso: str) -> None:
     res = rodar(caso)
     assert res.erros == []

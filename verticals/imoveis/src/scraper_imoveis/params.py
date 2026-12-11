@@ -9,7 +9,8 @@ spec (D78).
 
 Na S5b (D79) a URL leva finalidade, tipo (apartamento e casa), UF e faixa de preço; ``cidade``,
 ``bairros``, ``quartos_min``, ``area_min_m2`` e ``vagas_min`` são filtros depois da extração
-(``postprocess.py``). Pedir ``terreno`` ou ``comercial`` é erro de uso (D79).
+(``postprocess.py``). Pedir ``comercial`` é erro de uso (D79, D92) e ``outro`` também (D85).
+``terreno`` é aceito só com ``finalidade: venda`` (D92: terreno é sempre venda).
 """
 
 from __future__ import annotations
@@ -32,11 +33,14 @@ Finalidade = Literal["venda", "aluguel"]
 #: Valores de ``tipo_imovel`` (D37, enum do ``vertical.yaml``).
 TipoImovel = Literal["apartamento", "casa", "terreno", "comercial", "outro"]
 
-#: Tipos aceitos na busca (D79, D85): só os que têm caminho verificado na fonte.
-TIPOS_ACEITOS: tuple[str, ...] = ("apartamento", "casa")
+#: Tipos aceitos na busca (D79, D85, D92): os que têm caminho verificado na fonte.
+TIPOS_ACEITOS: tuple[str, ...] = ("apartamento", "casa", "terreno")
 
-#: Tipos recusados na S5b: categorias irmãs da OLX com payload não verificado (D79, S1 2.4).
-TIPOS_RECUSADOS: tuple[str, ...] = ("terreno", "comercial")
+#: Tipos recusados: comércio fica de fora até decisão nova (D79, D92).
+TIPOS_RECUSADOS: tuple[str, ...] = ("comercial",)
+
+#: Tipos que só existem em uma finalidade (D92: terreno é sempre venda).
+FINALIDADE_DO_TIPO: dict[str, str] = {"terreno": "venda"}
 
 #: As 27 UFs do Brasil (D23, D85).
 UFS: frozenset[str] = frozenset(
@@ -81,19 +85,29 @@ class ParamsImoveis(BaseModel):
 
     @field_validator("tipos")
     @classmethod
-    def _sem_terreno_nem_comercial(cls, tipos: list[str]) -> list[str]:
+    def _so_tipos_com_busca(cls, tipos: list[str]) -> list[str]:
+        aceitos = ", ".join(TIPOS_ACEITOS)
         recusados = [t for t in TIPOS_RECUSADOS if t in tipos]
         if recusados:
             raise ValueError(
-                f"tipo {', '.join(recusados)} ainda não é aceito na busca: a categoria da "
-                "fonte não foi verificada (D79); use apartamento ou casa"
+                f"tipo {', '.join(recusados)} ainda não é aceito na busca: comércio fica de "
+                f"fora até decisão nova (D79, D92); use {aceitos}"
             )
         outros = [t for t in tipos if t not in TIPOS_ACEITOS]
         if outros:
-            raise ValueError(
-                f"tipo {', '.join(outros)} não tem busca própria (D85); use apartamento ou casa"
-            )
+            raise ValueError(f"tipo {', '.join(outros)} não tem busca própria (D85); use {aceitos}")
         return tipos
+
+    @model_validator(mode="after")
+    def _tipo_da_finalidade(self) -> ParamsImoveis:
+        """D92: tipo que só existe numa finalidade (terreno é venda) não combina com a outra."""
+        for tipo in self.tipos:
+            so = FINALIDADE_DO_TIPO.get(tipo)
+            if so is not None and so != self.finalidade:
+                raise ValueError(
+                    f"tipo {tipo} só existe com finalidade {so} (D92), recebeu {self.finalidade}"
+                )
+        return self
 
     @model_validator(mode="after")
     def _faixa_de_preco(self) -> ParamsImoveis:

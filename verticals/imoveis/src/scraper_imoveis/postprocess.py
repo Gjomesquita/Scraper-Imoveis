@@ -7,11 +7,18 @@ NOVO (não altera o de entrada) ou levanta ``Descartar(motivo)``. O engine conta
 Ordem (``POSPROCESSADORES``):
 
 1. ``definir_finalidade``: precisa vir antes de tudo que usa ``finalidade`` ou os preços.
-2. ``filtrar_finalidade``, 3. ``filtrar_localizacao`` e 4. ``filtrar_minimos``: descartam
-   cedo, antes do cálculo.
-5. ``calcular_total_mensal``: só para os itens que sobraram.
-6. ``mover_sem_coluna``: por último, porque os anteriores ainda leem ``categoria_id`` no nível
+2. ``conferir_coerencia`` (D88, camada 2): logo depois da finalidade e antes dos filtros da
+   busca, para que o item incoerente seja contado pelo defeito dele (``finalidade_conflitante``,
+   ``tipo_conflitante``), e não por um filtro que por acaso também o tiraria.
+3. ``filtrar_finalidade``, 4. ``filtrar_localizacao``, 5. ``filtrar_minimos`` e
+   6. ``filtrar_preco_e_tipo``: descartam cedo, antes do cálculo.
+7. ``calcular_total_mensal``: só para os itens que sobraram.
+8. ``mover_sem_coluna``: por último, porque os anteriores ainda leem ``categoria_id`` no nível
    de cima.
+
+Antes dos pós-processadores, a spec da fonte já tirou os itens com sinal conhecido de injeção
+(``extract.exclude``, D87, camada 1); ``conferir_coerencia`` é a rede de segurança para as
+injeções ainda sem regra.
 
 Os filtros leem os parâmetros de busca (``ContextoPos.params``): sem ``--url``, já validados por
 ``ParamsImoveis`` (``params.py``, D77/D78); com ``--url``, como vieram (D54/D80).
@@ -42,7 +49,15 @@ PosProcessador = Callable[[Item, ContextoPos], Item]
 _PACOTE = Path(__file__).parent
 
 # D32: listingCategoryId da OLX. Outras fontes declaram a própria regra (por enquanto só OLX).
-FINALIDADE_POR_CATEGORIA: Mapping[str, str] = {"1001": "venda", "1002": "aluguel"}
+# D92: 1100 (terrenos) é sempre venda. 1120 (comércio) é aluguel, mas fica sem mapeamento até
+# decisão nova: o item sai com a finalidade e os preços nulos, como categoria desconhecida.
+FINALIDADE_POR_CATEGORIA: Mapping[str, str] = {"1001": "venda", "1002": "aluguel", "1100": "venda"}
+
+# D88: categorias que só têm um tipo de imóvel; item de outro tipo é ``tipo_conflitante``.
+TIPO_UNICO_POR_CATEGORIA: Mapping[str, str] = {"1100": "terreno"}
+
+# D88: prefixo de finalidade no texto do tipo da fonte ("Venda - apartamento padrão").
+_PREFIXO_FINALIDADE = re.compile(r"^(venda|aluguel)\b")
 
 # D39: campos da spec sem coluna na ``oferta``; vão para ``atributos`` (``atributos_json``).
 CAMPOS_SEM_COLUNA: tuple[str, ...] = ("renovado_ha_s", "categoria_id")
@@ -96,6 +111,44 @@ def definir_finalidade(item: Item, ctx: ContextoPos) -> Item:
             "preco_aluguel_cent": preco if finalidade == "aluguel" else None,
         },
     )
+
+
+def prefixo_de_finalidade(tipo_bruto: Any) -> str | None:
+    """D88: ``venda`` ou ``aluguel`` se o texto do tipo começa com "Venda" ou "Aluguel".
+
+    A comparação ignora acento, caixa e espaços nas pontas (``normalizar_nome``) e exige a
+    palavra inteira. Sem prefixo (``"Terrenos"``, nulo), ``None``.
+    """
+    if tipo_bruto is None:
+        return None
+    m = _PREFIXO_FINALIDADE.match(normalizar_nome(str(tipo_bruto)))
+    return m.group(1) if m else None
+
+
+def conferir_coerencia(item: Item, ctx: ContextoPos) -> Item:
+    """D88 (camada 2): invariantes de coerência do item, depois de ``definir_finalidade``.
+
+    1. **Finalidade contra prefixo:** se ``atributos.tipo_imovel_bruto`` começa com "Venda" ou
+       "Aluguel" e isso diverge da finalidade definida pela categoria, ``finalidade_conflitante``.
+       Sem prefixo, ou sem finalidade (categoria sem mapeamento, como comércio na D92), não
+       confere. O prefixo só confere; quem define a finalidade continua sendo a categoria (D32).
+    2. **Tipo contra categoria:** numa categoria de um tipo só (``TIPO_UNICO_POR_CATEGORIA``,
+       1100 = terreno), item com ``atributos.tipo_imovel`` de outro tipo é ``tipo_conflitante``.
+       Item sem tipo não confere.
+
+    Não depende dos parâmetros: vale também com ``--url`` e sem filtros.
+    """
+    atributos = item.get("atributos") or {}
+    finalidade = item.get("finalidade")
+    prefixo = prefixo_de_finalidade(atributos.get("tipo_imovel_bruto"))
+    if finalidade is not None and prefixo is not None and prefixo != finalidade:
+        raise Descartar("finalidade_conflitante")
+    categoria = item.get("categoria_id")
+    unico = None if categoria is None else TIPO_UNICO_POR_CATEGORIA.get(str(categoria))
+    tipo = atributos.get("tipo_imovel")
+    if unico is not None and tipo is not None and tipo != unico:
+        raise Descartar("tipo_conflitante")
+    return dict(item)
 
 
 def calcular_total_mensal(item: Item, ctx: ContextoPos) -> Item:
@@ -240,6 +293,7 @@ def mover_sem_coluna(item: Item, ctx: ContextoPos) -> Item:
 
 POSPROCESSADORES: tuple[PosProcessador, ...] = (
     definir_finalidade,
+    conferir_coerencia,
     filtrar_finalidade,
     filtrar_localizacao,
     filtrar_minimos,

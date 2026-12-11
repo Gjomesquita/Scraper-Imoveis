@@ -129,6 +129,8 @@ class RunResult:
     duplicados: int = 0
     #: Buscas montadas pelo bloco ``search`` (D80); vazia com ``--url``.
     buscas: list[BuscaResult] = field(default_factory=list)
+    #: Ids do aviso ``itens_ubiquos`` (D89), na ordem em que foram achados; só em buscas.
+    itens_ubiquos: list[Any] = field(default_factory=list)
 
     @property
     def n_paginas(self) -> int:

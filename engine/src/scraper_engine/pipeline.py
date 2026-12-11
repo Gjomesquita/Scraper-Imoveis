@@ -11,7 +11,7 @@ from functools import partial
 from pathlib import Path
 from types import MappingProxyType
 from typing import Any
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
 
 from scraper_engine.busca import AVISO_ORCAMENTO, BuscaMontada, orcamento_apertado
 from scraper_engine.errors import ExtractionError, NormalizationError, SpecError
@@ -59,6 +59,28 @@ def _nome(funcao: Any) -> str:
 AVISO_PAGINACAO_IGNORADA = "pagination_ignored"
 #: Aviso de duas buscas da run com o mesmo conjunto de ids (D82).
 AVISO_CONJUNTO_IDENTICO = "identical_result_set"
+#: Aviso de ids repetidos entre buscas ou na mesma posição entre páginas (D89).
+AVISO_ITENS_UBIQUOS = "itens_ubiquos"
+#: Aviso de página servida com índice diferente do pedido (D91).
+AVISO_PAGINA_DIFERENTE = "pagina_diferente_da_pedida"
+
+
+def _segmentos(url: str) -> list[str]:
+    """Segmentos não vazios do caminho da URL (sem consulta nem fragmento), decodificados."""
+    return [s for s in unquote(urlsplit(url).path).split("/") if s]
+
+
+def canonico_coerente(pedida: str, canonico: str) -> bool:
+    """Se o caminho canônico é coerente com o pedido (D90).
+
+    Os caminhos são comparados por segmentos, sem host, consulta, fragmento nem barras
+    sobrando, depois de decodificar ``%xx``: o caminho pedido tem de ser um prefixo do
+    canônico (igual a ele ou com segmentos a mais no canônico). Canônico mais curto que o
+    pedido (por exemplo, uma busca mais ampla servida no lugar da pedida) ou com outro
+    segmento é incoerente.
+    """
+    pedidos = _segmentos(pedida)
+    return _segmentos(canonico)[: len(pedidos)] == pedidos
 
 
 @dataclass
@@ -72,6 +94,10 @@ class _Pagina:
     extracao: RscExtraction | None = None
     #: Identidades dos itens da página (antes da deduplicação e dos pós-processadores).
     ids: list[Hashable] = field(default_factory=list)
+    #: Posição (índice entre os itens que passaram pelo extrator) -> identidade (D89).
+    posicoes: dict[int, Hashable] = field(default_factory=dict)
+    #: O índice da página servida difere do pedido (D91): a busca para sem aproveitá-la.
+    diferente: bool = False
 
 
 class Pipeline:
@@ -215,11 +241,14 @@ class Pipeline:
         coletado_em: str,
         pagina: PageResult,
         ids: list[Hashable],
+        posicoes: dict[int, Hashable],
+        posicao: int,
     ) -> dict[str, Any] | None:
         normalizado = self._normaliza(bruto, res)
         chave = self._identidade(normalizado)
         if chave is not None:
             ids.append(chave)
+            posicoes[posicao] = chave
             if chave in self._vistos:
                 res.duplicados += 1
                 pagina.duplicados += 1
@@ -237,25 +266,74 @@ class Pipeline:
     # ------------------------------------------------------------ veredito de conteúdo
 
     def _avalia_conteudo(
-        self, resp: FetchResult, caixa: dict[str, Any], pagina_n: int | None = None
+        self,
+        resp: FetchResult,
+        caixa: dict[str, Any],
+        pagina_n: int | None = None,
+        *,
+        url: str | None = None,
+        indice_pedido: int | None = None,
     ) -> Classificacao:
         """Extrai e julga a página (S2, seção 6; D65 ``expect``); guarda a extração em ``caixa``.
 
-        Array ausente vira ``payload_missing``; vazio sem total 0 declarado ou razão de
-        válidos abaixo de ``min_valid_ratio`` vira ``layout_broken`` (D66). Na paginação,
-        a página ``n >= 2`` vazia com ``(n - 1) * page_size >= total`` (ambos declarados na
-        própria página) é fim legítimo dos resultados (S2, seção 6, ``end_of_results``).
+        Array ausente vira ``payload_missing``. Com ``extract.canonical_key`` e ``url``
+        http(s), canônico incoerente com o caminho pedido vira ``unexpected_redirect`` e a
+        página nunca vira resultado (D90, ``canonico_coerente``). Com
+        ``extract.page_index_key`` e ``indice_pedido``, índice servido diferente do pedido
+        marca ``caixa["pagina_diferente"]`` e a página não é aproveitada, sem erro (D91).
+        Vazio sem total 0 declarado ou razão de válidos abaixo de ``min_valid_ratio`` vira
+        ``layout_broken`` (D66); os excluídos por ``exclude`` não contam em nenhum dos dois
+        (D87). Na paginação, a página ``n >= 2`` vazia com ``(n - 1) * page_size >= total``
+        (ambos declarados na própria página) é fim legítimo dos resultados (S2, seção 6,
+        ``end_of_results``).
         """
         ext, exp = self.spec.extract, self.spec.expect
         caixa.clear()
         try:
             e = extract_rsc_json(
-                resp.text, ext.items_key, ext.require, ext.total_key, ext.page_size_key
+                resp.text,
+                ext.items_key,
+                ext.require,
+                ext.total_key,
+                ext.page_size_key,
+                exclude=ext.exclude,
+                canonical_key=ext.canonical_key,
+                page_index_key=ext.page_index_key,
             )
         except ExtractionError as exc:
             return Classificacao(Kind.PAYLOAD_MISSING, motivo=f"extração: {exc}")
+        if (
+            ext.canonical_key
+            and url is not None
+            and urlsplit(url).scheme.lower()
+            in (
+                "http",
+                "https",
+            )
+        ):
+            if not e.canonico:
+                log.warning(
+                    "%s: canonical_key %r ausente no payload; página não conferida",
+                    url,
+                    ext.canonical_key,
+                )
+            elif not canonico_coerente(url, e.canonico):
+                return Classificacao(
+                    Kind.UNEXPECTED_REDIRECT,
+                    motivo=f"página servida com canônico {e.canonico} diferente do pedido",
+                )
+        if ext.page_index_key and indice_pedido is not None:
+            if e.indice_pagina is None:
+                log.warning(
+                    "%s: page_index_key %r ausente no payload; índice não conferido",
+                    url,
+                    ext.page_index_key,
+                )
+            elif e.indice_pagina != indice_pedido:
+                caixa["pagina_diferente"] = (indice_pedido, e.indice_pagina)
+                return OK
         caixa["extracao"] = e
-        if e.itens_brutos == 0:
+        if e.considerados == 0:
             if e.total == 0:
                 return OK
             if (
@@ -268,13 +346,13 @@ class Pipeline:
                 return OK
             declarado = "sem total declarado" if e.total is None else f"total declarado {e.total}"
             return Classificacao(Kind.LAYOUT_BROKEN, motivo=f"página vazia {declarado}")
-        razao = len(e.itens) / e.itens_brutos
+        razao = len(e.itens) / e.considerados
         if razao < exp.min_valid_ratio:
             caixa["manter_itens"] = True
             return Classificacao(
                 Kind.LAYOUT_BROKEN,
                 motivo=(
-                    f"{len(e.itens)} de {e.itens_brutos} itens válidos ({razao:.2f}), "
+                    f"{len(e.itens)} de {e.considerados} itens válidos ({razao:.2f}), "
                     f"abaixo de min_valid_ratio ({exp.min_valid_ratio:g})"
                 ),
             )
@@ -299,6 +377,7 @@ class Pipeline:
         url: str,
         coletado_em: str,
         ids: list[Hashable],
+        posicoes: dict[int, Hashable],
     ) -> None:
         pagina.itens_brutos = e.itens_brutos
         res.itens_brutos += e.itens_brutos
@@ -308,7 +387,10 @@ class Pipeline:
             res.total_anunciado = e.total
         if res.page_size is None:
             res.page_size = e.page_size
-        processados = (self._processa(b, res, url, coletado_em, pagina, ids) for b in e.itens)
+        processados = (
+            self._processa(b, res, url, coletado_em, pagina, ids, posicoes, n)
+            for n, b in enumerate(e.itens)
+        )
         novos = [item for item in processados if item is not None]
         pagina.itens = len(novos)
         res.itens.extend(novos)
@@ -319,13 +401,17 @@ class Pipeline:
         return self.guard is not None and urlsplit(url).scheme.lower() in ("http", "https")
 
     async def _busca_direta(
-        self, url: str, caixa: dict[str, Any], pagina_n: int | None = None
+        self,
+        url: str,
+        caixa: dict[str, Any],
+        pagina_n: int | None = None,
+        indice_pedido: int | None = None,
     ) -> tuple[FetchResult, Classificacao]:
         """Sem ``Guard`` (``file://`` e fetchers injetados): só classificação de conteúdo (D68)."""
         resp = await self.fetcher.fetch(url)
         cl = classifica(resp, self.spec.fetch.guards, 0.0, transporte=False)
         if cl.ok:
-            cl = self._avalia_conteudo(resp, caixa, pagina_n)
+            cl = self._avalia_conteudo(resp, caixa, pagina_n, url=url, indice_pedido=indice_pedido)
         return resp, cl
 
     def _para(
@@ -367,14 +453,26 @@ class Pipeline:
         return res
 
     async def _pagina(
-        self, url: str, res: RunResult, coletado_em: str, pagina_n: int | None = None
+        self,
+        url: str,
+        res: RunResult,
+        coletado_em: str,
+        pagina_n: int | None = None,
+        indice_pedido: int | None = None,
     ) -> _Pagina:
-        """Busca, julga e consome uma página. ``pagina_n`` só na paginação (``run_buscas``)."""
+        """Busca, julga e consome uma página. ``pagina_n`` e ``indice_pedido`` (valor do
+        parâmetro de página, D91) só na paginação (``run_buscas``)."""
         caixa: dict[str, Any] = {}
         parada: StopReason | None = None
         guard = self.guard
         if guard is not None and self._usa_guard(url):
-            avaliar = partial(self._avalia_conteudo, caixa=caixa, pagina_n=pagina_n)
+            avaliar = partial(
+                self._avalia_conteudo,
+                caixa=caixa,
+                pagina_n=pagina_n,
+                url=url,
+                indice_pedido=indice_pedido,
+            )
             try:
                 busca = await guard.buscar(url, avaliar)
             except DisjuntorAberto as exc:
@@ -395,7 +493,7 @@ class Pipeline:
                 return _Pagina(ok=False, interrompe=False, pagina=proibida)
             resp, cl, parada = busca.resp, busca.classificacao, busca.parada
         else:
-            resp, cl = await self._busca_direta(url, caixa, pagina_n)
+            resp, cl = await self._busca_direta(url, caixa, pagina_n, indice_pedido)
         if resp is not None:
             self._grava_debug(url, resp)
         pagina = PageResult(
@@ -404,10 +502,20 @@ class Pipeline:
         res.paginas.append(pagina)
         extracao: RscExtraction | None = caixa.get("extracao")
         ids: list[Hashable] = []
+        posicoes: dict[int, Hashable] = {}
+        diferente = caixa.get("pagina_diferente")
+        if diferente is not None:
+            _soma(res.avisos, AVISO_PAGINA_DIFERENTE)
+            log.warning(
+                "página %d pedida, %d servida: busca encerrada sem aproveitar %s",
+                diferente[0],
+                diferente[1],
+                url,
+            )
         if extracao is not None:
             self._registra_avisos(extracao, res, url)
         if extracao is not None and (cl.ok or caixa.get("manter_itens")):
-            self._consome(extracao, res, pagina, url, coletado_em, ids)
+            self._consome(extracao, res, pagina, url, coletado_em, ids, posicoes)
         if not cl.ok:
             pagina.erro = cl.motivo or cl.kind.value
             res.erros.append(f"{url}: {pagina.erro}")
@@ -422,6 +530,8 @@ class Pipeline:
             pagina=pagina,
             extracao=extracao,
             ids=ids,
+            posicoes=posicoes,
+            diferente=diferente is not None,
         )
 
     async def run(self, urls: str | Sequence[str]) -> RunResult:
@@ -452,6 +562,12 @@ class Pipeline:
         inteira, como em ``run``. Duas buscas com o mesmo conjunto (não vazio) de ids geram
         o aviso ``identical_result_set``. Se ``buscas x max_pages`` passa de 75% de
         ``max_requests_per_run``, o aviso ``budget_over_75pct`` é registrado no início.
+        Com ``extract.page_index_key``, a página servida com índice diferente do pedido
+        encerra a busca sem ser aproveitada, com o aviso ``pagina_diferente_da_pedida`` (D91).
+
+        Ao fim, ``_ubiquos`` procura ids repetidos entre buscas ou na mesma posição em
+        páginas da mesma busca (D89): o aviso ``itens_ubiquos`` conta os ids, listados em
+        ``RunResult.itens_ubiquos``; nada é descartado.
 
         O ``stop_reason`` da run é o da interrupção, se houve; senão ``error`` se alguma
         busca parou por falha; senão ``max_pages`` se alguma parou no teto; senão
@@ -472,12 +588,17 @@ class Pipeline:
                 self.spec.fetch.rate_limit.max_requests_per_run,
             )
         conjuntos: list[tuple[str, frozenset[Hashable]]] = []
+        posicoes_por_busca: list[list[dict[int, Hashable]]] = []
         interrompida = False
         for busca in buscas:
             rb = BuscaResult(url=busca.url)
             res.buscas.append(rb)
             ids_busca: set[Hashable] = set()
-            interrompida = await self._pagina_busca(busca, rb, res, coletado_em, ids_busca, teto)
+            posicoes: list[dict[int, Hashable]] = []
+            posicoes_por_busca.append(posicoes)
+            interrompida = await self._pagina_busca(
+                busca, rb, res, coletado_em, ids_busca, teto, posicoes
+            )
             if ids_busca:
                 iguais = [u for u, c in conjuntos if c == ids_busca]
                 if iguais:
@@ -486,6 +607,7 @@ class Pipeline:
                 conjuntos.append((busca.url, frozenset(ids_busca)))
             if interrompida:
                 break
+        self._ubiquos(res, [c for _, c in conjuntos], posicoes_por_busca)
         if not interrompida:
             motivos = {b.stop_reason for b in res.buscas}
             if "error" in motivos:
@@ -493,6 +615,46 @@ class Pipeline:
             elif "max_pages" in motivos:
                 res.stop_reason = "max_pages"
         return self._encerra(res)
+
+    def _ubiquos(
+        self,
+        res: RunResult,
+        conjuntos: Sequence[frozenset[Hashable]],
+        posicoes_por_busca: Sequence[Sequence[Mapping[int, Hashable]]],
+    ) -> None:
+        """Detector de itens ubíquos (D89), só aviso.
+
+        Um id é ubíquo se está em 2 ou mais buscas da run, ou na mesma posição em 2 ou mais
+        páginas da mesma busca. Só contam os itens que passaram pelo extrator (``require`` e
+        ``exclude``, camada 1) e as páginas aproveitadas pela busca. Buscas com o mesmo
+        conjunto de ids (já avisadas por ``identical_result_set``) contam como uma só, e a
+        página que encerrou a busca por ``pagination_ignored`` não entra.
+        """
+        achados: dict[Hashable, None] = {}
+        em_buscas: dict[Hashable, int] = {}
+        for conjunto in dict.fromkeys(conjuntos):
+            for i in conjunto:
+                em_buscas[i] = em_buscas.get(i, 0) + 1
+        for paginas in posicoes_por_busca:
+            vistos: dict[tuple[int, Hashable], int] = {}
+            for pagina in paginas:
+                for par in pagina.items():
+                    vistos[par] = vistos.get(par, 0) + 1
+                    if vistos[par] == 2:
+                        achados[par[1]] = None
+            for pagina in paginas:
+                for i in pagina.values():
+                    if em_buscas.get(i, 0) >= 2:
+                        achados[i] = None
+        if not achados:
+            return
+        res.itens_ubiquos = list(achados)
+        _soma(res.avisos, AVISO_ITENS_UBIQUOS, len(achados))
+        log.warning(
+            "%d id(s) repetido(s) entre buscas ou na mesma posição entre páginas: %s",
+            len(achados),
+            res.itens_ubiquos,
+        )
 
     async def _pagina_busca(
         self,
@@ -502,14 +664,17 @@ class Pipeline:
         coletado_em: str,
         ids_busca: set[Hashable],
         teto: int,
+        posicoes: list[dict[int, Hashable]],
     ) -> bool:
-        """Pagina uma busca; devolve se a run inteira foi interrompida."""
+        """Pagina uma busca; devolve se a run inteira foi interrompida. Guarda em
+        ``posicoes`` as posições dos ids de cada página aproveitada (D89)."""
         ultima: int | None = None
         n = 0
         while True:
             n += 1
             url = busca.url_da_pagina(n)
-            p = await self._pagina(url, res, coletado_em, pagina_n=n)
+            pedido = busca.pagination.start + n - 1 if busca.pagination is not None else None
+            p = await self._pagina(url, res, coletado_em, pagina_n=n, indice_pedido=pedido)
             if p.pagina is not None:
                 rb.paginas += 1
                 rb.itens += p.pagina.itens
@@ -522,13 +687,14 @@ class Pipeline:
                 log.warning("busca encerrada pela falha da página %d: %s", n, url)
                 return False
             e = p.extracao
-            if e is None or e.itens_brutos == 0:
+            if p.diferente or e is None or e.considerados == 0:
                 return False
             if n >= 2 and p.ids and all(i in ids_busca for i in p.ids):
                 _soma(res.avisos, AVISO_PAGINACAO_IGNORADA)
                 log.warning("página %d só com ids já vistos na busca: %s", n, url)
                 return False
             ids_busca.update(p.ids)
+            posicoes.append(p.posicoes)
             if n == 1 and e.total is not None and e.page_size:
                 ultima = max(1, math.ceil(e.total / e.page_size))
             if ultima is not None and n >= ultima:

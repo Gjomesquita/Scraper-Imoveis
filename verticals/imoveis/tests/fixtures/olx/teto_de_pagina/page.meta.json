@@ -1,0 +1,46 @@
+{
+  "versao_redutor": "1.0.0",
+  "caso": "teto_de_pagina",
+  "descricao": "Pedido ?o=101 servido com pageIndex 100: a OLX limita à página 100 sem avisar.",
+  "sintetico": false,
+  "data_captura": "2026-12-10",
+  "entrada": "live-2026-12-10/run3/pagina-004.html",
+  "entrada_sha256": "11d3cb136e21f33f1abcca36b779c6265778b5cb92e44e1f10fdf29d9aa1bc3a",
+  "categoria_id": "1002",
+  "pagina": 100,
+  "parametros_busca": {
+    "caminho": "/imoveis/aluguel/estado-sp",
+    "consulta": {
+      "o": "101"
+    }
+  },
+  "total_de_anuncios": 354371,
+  "tamanho_pagina": 50,
+  "itens": 50,
+  "slots": 7,
+  "origem": "página inteira capturada ao vivo (docs/fontes/olx-imoveis.md, seção 'Verificação de 2026-12-10')",
+  "pagina_pedida": 101,
+  "caminho_canonico": "/imoveis/aluguel/estado-sp",
+  "exercita": [
+    "D91: pageIndex devolvido (100) difere do pedido (101): a busca para sem aproveitar a página, aviso pagina_diferente_da_pedida",
+    "D87: exclude lancamento_injetado nos ids_injetados"
+  ],
+  "ids_injetados": [
+    9000000317,
+    9000000324,
+    9000000331,
+    9000000338,
+    9000000345,
+    9000000352,
+    9000000359
+  ],
+  "posicoes_injetados": [
+    6,
+    13,
+    20,
+    27,
+    34,
+    41,
+    48
+  ]
+}

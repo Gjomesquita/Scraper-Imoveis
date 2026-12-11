@@ -3,6 +3,8 @@
 from scraper_engine.spec.models import (
     AttributesSpec,
     AttrMap,
+    CondicaoSpec,
+    ExcludeSpec,
     ExtractSpec,
     FieldSpec,
     PaginationSpec,
@@ -24,6 +26,8 @@ __all__ = [
     "AttrMap",
     "AttributesSpec",
     "CampoVertical",
+    "CondicaoSpec",
+    "ExcludeSpec",
     "ExtractSpec",
     "FieldSpec",
     "PaginationSpec",

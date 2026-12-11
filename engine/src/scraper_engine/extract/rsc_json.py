@@ -4,11 +4,14 @@ from __future__ import annotations
 
 import json
 import re
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
 from scraper_engine.errors import ExtractionError
+from scraper_engine.extract.exclusao import ausente, motivo_de_exclusao
 from scraper_engine.paths import get_path
+from scraper_engine.spec.models import ExcludeSpec
 
 _PUSH = re.compile(r'self\.__next_f\.push\(\[1,"(.*?)"\]\)\s*</script>', re.DOTALL)
 _DECODER = json.JSONDecoder()
@@ -23,6 +26,17 @@ class RscExtraction:
     descartados: dict[str, int] = field(default_factory=dict)
     total: int | None = None
     page_size: int | None = None
+    #: Itens tirados pelas regras de ``exclude`` (D87); também estão em ``descartados``.
+    excluidos: int = 0
+    #: Valor de ``canonical_key`` no payload (D90); nulo sem a chave ou sem o valor.
+    canonico: str | None = None
+    #: Valor de ``page_index_key`` no payload (D91); nulo sem a chave ou sem o valor.
+    indice_pagina: int | None = None
+
+    @property
+    def considerados(self) -> int:
+        """Itens brutos que contam no denominador de ``min_valid_ratio`` (sem os excluídos)."""
+        return self.itens_brutos - self.excluidos
 
 
 def rsc_text(html: str) -> str:
@@ -65,8 +79,16 @@ def _inteiro(texto: str, chave: str) -> int | None:
     return int(m.group(1)) if m else None
 
 
-def _ausente(valor: Any) -> bool:
-    return valor is None or (isinstance(valor, str | list | dict) and len(valor) == 0)
+def _texto(texto: str, chave: str) -> str | None:
+    """Primeiro texto JSON de ``"<chave>":"..."``; ``None`` se não houver."""
+    for m in re.finditer(_padrao_chave(chave, '"'), texto):
+        try:
+            valor, _ = _DECODER.raw_decode(texto, m.end() - 1)
+        except json.JSONDecodeError:
+            continue
+        if isinstance(valor, str):
+            return valor
+    return None
 
 
 def extract_rsc_json(
@@ -75,6 +97,10 @@ def extract_rsc_json(
     require: list[str] | tuple[str, ...] = (),
     total_key: str | None = None,
     page_size_key: str | None = None,
+    *,
+    exclude: Sequence[ExcludeSpec] = (),
+    canonical_key: str | None = None,
+    page_index_key: str | None = None,
 ) -> RscExtraction:
     """Extrai o array ``items_key`` do payload RSC da página.
 
@@ -83,6 +109,9 @@ def extract_rsc_json(
     - ``require``: caminhos que o item precisa ter (não nulos/vazios); os demais são
       descartados e contados em ``descartados`` por motivo (``sem:<caminho>``,
       ``item_nao_objeto``).
+    - ``exclude`` (D87): depois do ``require``, o item que casa uma regra sai e é contado
+      como ``exclude:<motivo>`` (a primeira regra que casa vence) e em ``excluidos``.
+    - ``canonical_key``/``page_index_key`` (D90, D91): lidos do payload, sem conferência aqui.
     """
     texto = rsc_text(html)
     brutos = _maior_array(texto, items_key)
@@ -90,12 +119,18 @@ def extract_rsc_json(
         raise ExtractionError(f"array '{items_key}' não encontrado no payload da página")
     itens: list[dict[str, Any]] = []
     descartados: dict[str, int] = {}
+    excluidos = 0
     for bruto in brutos:
         if not isinstance(bruto, dict):
             motivo = "item_nao_objeto"
         else:
-            faltando = next((k for k in require if _ausente(get_path(bruto, k))), None)
+            faltando = next((k for k in require if ausente(get_path(bruto, k))), None)
             motivo = "" if faltando is None else f"sem:{faltando}"
+            if not motivo:
+                regra = motivo_de_exclusao(bruto, exclude)
+                if regra is not None:
+                    motivo = f"exclude:{regra}"
+                    excluidos += 1
         if motivo:
             descartados[motivo] = descartados.get(motivo, 0) + 1
         else:
@@ -106,4 +141,7 @@ def extract_rsc_json(
         descartados=descartados,
         total=_inteiro(texto, total_key) if total_key else None,
         page_size=_inteiro(texto, page_size_key) if page_size_key else None,
+        excluidos=excluidos,
+        canonico=_texto(texto, canonical_key) if canonical_key else None,
+        indice_pagina=_inteiro(texto, page_index_key) if page_index_key else None,
     )

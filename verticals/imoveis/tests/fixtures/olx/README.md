@@ -45,10 +45,32 @@ Cada pasta tem `page.html` e `page.meta.json`.
 Nas fixtures de caso, `totalOfAds` é igual ao número de itens e `pageSize` é 50
 (`total_de_anuncios_ajustado: true` no meta): os itens vêm de páginas diferentes.
 
+### Lote da verificação ao vivo de 2026-12-10 (D93)
+
+Páginas inteiras (50 itens e 7 slots cada), capturadas na verificação de 2026-12-10
+(`docs/fontes/olx-imoveis.md`). Além das chaves de sempre, o payload traz `canonicalUrl` (com o
+host trocado por `www.fixture.invalid`, caminho intacto) e a propriedade
+`property_developer_name` dos lançamentos injetados, com o valor trocado por `[CONSTRUTORA]`.
+O meta registra a URL pedida (`parametros_busca`), `pagina_pedida`, `caminho_canonico`,
+`exercita` (as regras que a página cobre), `ids_injetados` e `posicoes_injetados`.
+
+| Pasta | URL pedida | O que testa |
+| --- | --- | --- |
+| `lancamento_injetado_aluguel` | `/imoveis/aluguel/apartamentos/estado-sp` | 7 lançamentos injetados (categoria 1002, tipo "Venda - ...", preço de venda): exclusão (D87), `finalidade_conflitante` (D88), mesmas posições (D89); contraste de canônica e `pageIndex` coerentes |
+| `terrenos_pagina_completa` | `/imoveis/terrenos/estado-sp` | Categoria 1100 é venda (D92); os 7 injetados são apartamentos na categoria de terrenos (`tipo_conflitante`, D88) |
+| `comercio_pagina_completa` | `/imoveis/comercio-e-industria/estado-sp` | Categoria 1120 sem mapeamento de finalidade (D92); 43 itens sem `real_estate_type`, os 7 injetados com |
+| `teto_de_pagina` | `/imoveis/aluguel/estado-sp?o=101` | `pageIndex` 100 para o pedido 101: a busca para (D91) |
+| `fallback_slug_inexistente` | `/imoveis/aluguel/estado-sp/sao-paulo-e-regiao/outras-cidades/cidade-inexistente-xyz` | `canonicalUrl` `/imoveis/aluguel` (Brasil inteiro): `unexpected_redirect` (D90) |
+
+Os ids continuam a tabela do primeiro lote. As outras quatro páginas do lote (filtro de preço
+nas páginas 1 e 2, venda de casas no RJ e `ps=25000&pe=26000`) só entram na tabela de ids.
+
 ## Como regerar
 
-Exige os HTML brutos locais (`docs/plano/poc1/fixtures` e `docs/plano/poc3/fixtures`, ignorados
-pelo git). Na raiz do repositório:
+Exige os HTML brutos locais (`docs/plano/poc1/fixtures`, `docs/plano/poc3/fixtures` e
+`../raw/live-2026-12-10`, com os `run*.err` de onde sai a URL pedida, todos ignorados pelo git).
+O lote das PoCs é processado antes do lote ao vivo, então as fixtures dele não mudam. Na raiz
+do repositório:
 
 ```
 uv run python scripts/reduzir_fixture.py regerar

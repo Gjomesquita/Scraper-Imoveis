@@ -280,6 +280,7 @@ def estatisticas(
         "enum_default_por_campo": res.enum_default_por_campo,
         "erros_schema": res.erros_schema,
         "avisos": res.avisos,
+        "itens_ubiquos": res.itens_ubiquos,
         "falhas_por_tipo": res.falhas_por_tipo,
         "requisicoes": [r.como_dict() for r in res.requisicoes],
         "disjuntor": res.disjuntor,

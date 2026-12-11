@@ -89,12 +89,23 @@ def test_parametros_invalidos(params: dict[str, Any], trecho: str) -> None:
         valida_params(ParamsImoveis, params)
 
 
-@pytest.mark.parametrize("tipos", [["terreno"], ["apartamento", "comercial"]])
-def test_terreno_e_comercial_sao_recusados_com_mensagem_clara(tipos: list[str]) -> None:
-    """D79: categorias irmãs da OLX com payload não verificado; erro de uso, não busca vazia."""
-    with pytest.raises(ParamsError, match=r"ainda não é aceito na busca.*D79") as exc:
-        valida(finalidade="venda", uf="SP", tipos=tipos)
-    assert [t for t in ("terreno", "comercial") if t in tipos][0] in str(exc.value)
+@pytest.mark.parametrize("tipos", [["comercial"], ["apartamento", "comercial"]])
+def test_comercial_e_recusado_com_mensagem_clara(tipos: list[str]) -> None:
+    """D79, D92: comércio fica de fora até decisão nova; erro de uso, não busca vazia."""
+    with pytest.raises(ParamsError, match=r"comercial ainda não é aceito na busca.*D92"):
+        valida(finalidade="aluguel", uf="SP", tipos=tipos)
+
+
+@pytest.mark.parametrize("tipos", [["terreno"], ["casa", "terreno"]])
+def test_terreno_e_aceito_com_venda(tipos: list[str]) -> None:
+    """D92: terreno volta a ser aceito na busca, sempre como venda."""
+    assert valida(finalidade="venda", uf="SP", tipos=tipos)["tipos"] == tipos
+
+
+def test_terreno_com_aluguel_e_recusado() -> None:
+    """D92: o modelo recusa ``terreno`` com ``finalidade: aluguel``."""
+    with pytest.raises(ParamsError, match=r"terreno só existe com finalidade venda \(D92\)"):
+        valida(finalidade="aluguel", uf="SP", tipos=["apartamento", "terreno"])
 
 
 @pytest.mark.parametrize(

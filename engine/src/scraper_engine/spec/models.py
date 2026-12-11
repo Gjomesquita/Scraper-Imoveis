@@ -66,14 +66,96 @@ class AttributesSpec(_SpecModel):
     map: dict[str, AttrMap]
 
 
+#: Operadores de uma condição de ``exclude`` (D87); exatamente um por condição.
+OPERADORES_EXCLUSAO = ("exists", "equals", "in")
+
+
+class CondicaoSpec(_SpecModel):
+    """Condição de ``exclude`` (D87), avaliada no item bruto.
+
+    O valor examinado vem de ``path`` (caminho pontilhado no item) **ou** de um par
+    nome/valor numa lista, como em ``attributes``: ``from`` (a lista), ``name_key``,
+    ``value_key`` e ``name`` (o nome procurado); vale o ``value_key`` de cada elemento cujo
+    ``name_key`` é ``name``. Sobre ele, um operador:
+
+    - ``exists: true|false``: o valor está presente (não nulo nem vazio, como no ``require``);
+    - ``equals: <valor>``: igual ao valor dado;
+    - ``in: [<valores>]``: igual a algum dos valores.
+
+    Com ``path`` o operador é obrigatório; no par, o padrão é ``exists: true`` (o par está na
+    lista com valor). No par, basta um elemento satisfazer o operador.
+    """
+
+    path: str | None = None
+    from_: str | None = Field(default=None, alias="from")
+    name_key: str | None = None
+    value_key: str | None = None
+    name: str | None = None
+    exists: bool | None = None
+    equals: Any = None
+    in_: list[Any] | None = Field(default=None, alias="in")
+
+    def operador(self) -> tuple[str, Any]:
+        """(nome, operando) do operador declarado; no par sem operador, ``("exists", True)``."""
+        dados = {"exists": self.exists, "equals": self.equals, "in": self.in_}
+        for nome in OPERADORES_EXCLUSAO:
+            campo = "in_" if nome == "in" else nome
+            if campo in self.model_fields_set:
+                return nome, dados[nome]
+        return "exists", True
+
+    @property
+    def em_par(self) -> bool:
+        return self.from_ is not None
+
+    @model_validator(mode="after")
+    def _forma(self) -> CondicaoSpec:
+        par = (self.from_, self.name_key, self.value_key, self.name)
+        tem_par = any(v is not None for v in par)
+        if tem_par and any(v is None for v in par):
+            raise ValueError("o par nome/valor exige from, name_key, value_key e name")
+        if tem_par == (self.path is not None):
+            raise ValueError("a condição usa path ou o par nome/valor (from...), um dos dois")
+        declarados = [
+            n for n in OPERADORES_EXCLUSAO if ("in_" if n == "in" else n) in self.model_fields_set
+        ]
+        if len(declarados) > 1:
+            raise ValueError(f"um operador por condição, recebidos: {', '.join(declarados)}")
+        if not declarados and not tem_par:
+            raise ValueError("condição com path exige um operador: exists, equals ou in")
+        if "exists" in declarados and self.exists is None:
+            raise ValueError("exists deve ser true ou false")
+        if "in" in declarados and self.in_ is None:
+            raise ValueError("in deve ser uma lista")
+        return self
+
+
+class ExcludeSpec(_SpecModel):
+    """Regra de exclusão (D87): itens brutos que casam ``quando`` saem como ``exclude:<motivo>``."""
+
+    motivo: str = Field(min_length=1, pattern=r"^[A-Za-z0-9_]+$")
+    quando: CondicaoSpec
+
+
 class ExtractSpec(_SpecModel):
-    """Como extrair os itens brutos de uma página."""
+    """Como extrair os itens brutos de uma página.
+
+    - ``exclude`` (D87): regras avaliadas no item bruto depois do ``require``; o excluído
+      conta como ``exclude:<motivo>`` e sai do denominador de ``expect.min_valid_ratio``;
+    - ``canonical_key`` (D90): chave do payload com a URL canônica da página servida; sem
+      ela, nada é conferido;
+    - ``page_index_key`` (D91): chave do payload com o índice da página servida; sem ela,
+      nada é conferido.
+    """
 
     type: Literal["rsc_json"]
     items_key: str
     require: list[str] = Field(default_factory=list)
+    exclude: list[ExcludeSpec] = Field(default_factory=list)
     total_key: str | None = None
     page_size_key: str | None = None
+    canonical_key: str | None = None
+    page_index_key: str | None = None
 
 
 class RateLimitSpec(_SpecModel):

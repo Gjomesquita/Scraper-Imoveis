@@ -1,0 +1,44 @@
+{
+  "versao_redutor": "1.0.0",
+  "caso": "comercio_pagina_completa",
+  "descricao": "Página 1 de comércio e indústria (SP, categoria 1120): 43 itens sem real_estate_type e os 7 lançamentos injetados (os únicos com tipo).",
+  "sintetico": false,
+  "data_captura": "2026-12-10",
+  "entrada": "live-2026-12-10/run3/pagina-003.html",
+  "entrada_sha256": "a9c446c63c310233331f3a144937ac33f798bf3d0209ef54b2e59b972fa0df68",
+  "categoria_id": "1120",
+  "pagina": 1,
+  "parametros_busca": {
+    "caminho": "/imoveis/comercio-e-industria/estado-sp",
+    "consulta": {}
+  },
+  "total_de_anuncios": 500181,
+  "tamanho_pagina": 50,
+  "itens": 50,
+  "slots": 7,
+  "origem": "página inteira capturada ao vivo (docs/fontes/olx-imoveis.md, seção 'Verificação de 2026-12-10')",
+  "pagina_pedida": 1,
+  "caminho_canonico": "/imoveis/comercio-e-industria/estado-sp",
+  "exercita": [
+    "D92: categoria 1120 continua sem mapeamento de finalidade (fica de fora)",
+    "D87: exclude lancamento_injetado nos ids_injetados"
+  ],
+  "ids_injetados": [
+    9000000317,
+    9000000324,
+    9000000331,
+    9000000338,
+    9000000345,
+    9000000352,
+    9000000359
+  ],
+  "posicoes_injetados": [
+    6,
+    13,
+    20,
+    27,
+    34,
+    41,
+    48
+  ]
+}
