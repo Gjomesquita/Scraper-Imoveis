@@ -1,7 +1,7 @@
 """Saúde da fonte e do domínio: espaçamento (``Pacer``), disjuntor e o ``HealthStore``.
 
 O estado mora num ``HealthStore``. Na S5a só existe o ``MemoriaHealthStore``, por processo
-(D70); a plataforma (S6) implementa a mesma interface sobre SQLite. As regras de cálculo
+(D70); a plataforma (S7, D106) implementa a mesma interface sobre SQLite. As regras de cálculo
 (``Pacer`` e ``Disjuntor``) operam sobre os estados e chamam ``salva_*`` depois de mudar.
 """
 
@@ -15,6 +15,7 @@ from typing import Literal, Protocol
 
 from scraper_engine.fetch.classificacao import Kind
 from scraper_engine.fetch.relogio import Relogio
+from scraper_engine.result import ESTADO_SAUDE, Requisicao
 from scraper_engine.spec.models import BreakerSpec, RateLimitSpec
 
 EstadoDoDisjuntor = Literal["fechado", "aberto", "meio_aberto"]
@@ -54,21 +55,34 @@ class RobotsEmCache:
 
 
 class HealthStore(Protocol):
-    """Onde o estado de saúde fica guardado (interface do S2, 5.2)."""
+    """Onde o estado de saúde fica guardado (interface do S2, 5.2; D106).
 
+    Instantes são epoch UTC em segundos (``float``), como no ``Relogio``. ``estado_saude`` é
+    o valor que sai em ``estado_saude`` nas estatísticas da run (D75, D106 item 5).
+    """
+
+    @property
+    def estado_saude(self) -> str: ...
     def disjuntor(self, fonte: str) -> EstadoDisjuntor: ...
     def salva_disjuntor(self, fonte: str, estado: EstadoDisjuntor) -> None: ...
     def pacer(self, dominio: str) -> EstadoPacer: ...
     def salva_pacer(self, dominio: str, estado: EstadoPacer) -> None: ...
     def trava(self, dominio: str) -> asyncio.Lock: ...
-    def registra_requisicao(self, dominio: str, em: float) -> None: ...
+    def registra_requisicao(self, fonte: str, dominio: str, em: float) -> None: ...
+    def conclui_requisicao(self, fonte: str, requisicao: Requisicao) -> None: ...
     def requisicoes_desde(self, dominio: str, desde: float) -> int: ...
     def robots(self, origem: str) -> RobotsEmCache | None: ...
     def salva_robots(self, origem: str, robots: RobotsEmCache) -> None: ...
 
 
 class MemoriaHealthStore:
-    """``HealthStore`` em memória do processo (D70): nada sobrevive ao fim do processo."""
+    """``HealthStore`` em memória do processo (D70): nada sobrevive ao fim do processo.
+
+    O orçamento por hora conta por domínio; a fonte recebida em ``registra_requisicao`` não é
+    guardada aqui (a plataforma a usa para ``requisicao_log``, D106).
+    """
+
+    estado_saude = ESTADO_SAUDE
 
     def __init__(self) -> None:
         self._disjuntores: dict[str, EstadoDisjuntor] = {}
@@ -92,8 +106,11 @@ class MemoriaHealthStore:
     def trava(self, dominio: str) -> asyncio.Lock:
         return self._travas.setdefault(dominio, asyncio.Lock())
 
-    def registra_requisicao(self, dominio: str, em: float) -> None:
+    def registra_requisicao(self, fonte: str, dominio: str, em: float) -> None:
         self._requisicoes.setdefault(dominio, deque()).append(em)
+
+    def conclui_requisicao(self, fonte: str, requisicao: Requisicao) -> None:
+        """Nada a guardar em memória; a plataforma grava ``requisicao_log`` aqui (D109)."""
 
     def requisicoes_desde(self, dominio: str, desde: float) -> int:
         fila = self._requisicoes.get(dominio)

@@ -15,7 +15,14 @@ from scraper_engine.fetch.guard import (
     RobotsProibe,
 )
 from scraper_engine.fetch.relogio import Relogio, RelogioSistema
-from scraper_engine.fetch.saude import HealthStore, MemoriaHealthStore
+from scraper_engine.fetch.saude import (
+    EstadoDisjuntor,
+    EstadoDoDisjuntor,
+    EstadoPacer,
+    HealthStore,
+    MemoriaHealthStore,
+    RobotsEmCache,
+)
 
 __all__ = [
     "ArquivoFetcher",
@@ -25,6 +32,9 @@ __all__ = [
     "DisjuntorAberto",
     "DominioEmPausa",
     "ErroDeRede",
+    "EstadoDisjuntor",
+    "EstadoDoDisjuntor",
+    "EstadoPacer",
     "FakeFetcher",
     "FetchResult",
     "Fetcher",
@@ -35,6 +45,7 @@ __all__ = [
     "OrcamentoEsgotado",
     "Relogio",
     "RelogioSistema",
+    "RobotsEmCache",
     "RobotsIndisponivel",
     "RobotsProibe",
     "Sleep",

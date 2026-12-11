@@ -106,3 +106,7 @@ As quatro que o plano de bootstrap exige antes do código, todas já decididas:
 | D103 | [Escopo e infraestrutura da S6](0103-escopo-de-infraestrutura-da-s6.md) | Decidido |
 | D104 | [Ajustes do banco da plataforma (S6)](0104-ajustes-do-store-da-s6.md) | Decidido |
 | D105 | [Execução do monitoramento e sincronização do catálogo (S6)](0105-execucao-e-catalogo-da-s6.md) | Decidido |
+| D106 | [`HealthStore` em SQLite na plataforma (S7)](0106-healthstore-sqlite.md) | Decidido |
+| D107 | [Um processo agendador e um laço de eventos](0107-um-processo-agendador.md) | Decidido |
+| D108 | [Semântica do agendamento, retenção e comando da plataforma (S7)](0108-agendamento.md) | Decidido |
+| D109 | [`conclui_requisicao` no `HealthStore`](0109-conclui-requisicao.md) | Decidido |

@@ -14,3 +14,5 @@ Na S5a o engine usa um `HealthStore` em memória (interface do S2) e não há `-
 ## Consequências
 
 `max_requests_per_hour` só limita dentro de uma execução longa do CLI.
+
+> **Nota (2026-12-11):** a implementação sobre SQLite ficou para a S7 (D103) e está definida na D106.

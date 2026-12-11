@@ -24,7 +24,7 @@ from scraper_engine.fetch.classificacao import hosts_permitidos
 from scraper_engine.fetch.curl import CurlCffiFetcher
 from scraper_engine.fetch.guard import Guard
 from scraper_engine.fetch.relogio import Relogio
-from scraper_engine.fetch.saude import MemoriaHealthStore
+from scraper_engine.fetch.saude import HealthStore, MemoriaHealthStore
 from scraper_engine.pipeline import Pipeline
 from scraper_engine.result import RunResult
 from scraper_engine.spec.models import SourceSpec
@@ -91,14 +91,17 @@ def monta_guard(
     *,
     relogio: Relogio | None = None,
     rng: Random | None = None,
+    store: HealthStore | None = None,
 ) -> tuple[Guard, CurlCffiFetcher | None]:
     """Cria o ``Guard`` da spec. Sem ``fetcher``, cria o ``CurlCffiFetcher`` (devolvido para
-    quem chamou fechar)."""
+    quem chamou fechar). Sem ``store``, um ``MemoriaHealthStore`` novo (D70, D106)."""
     curl: CurlCffiFetcher | None = None
     if fetcher is None:
         curl = CurlCffiFetcher(impersonate=spec.fetch.impersonate, timeout_s=spec.fetch.timeout_s)
         fetcher = curl
-    guard = Guard(spec, fetcher, store=MemoriaHealthStore(), relogio=relogio, rng=rng)
+    if store is None:
+        store = MemoriaHealthStore()
+    guard = Guard(spec, fetcher, store=store, relogio=relogio, rng=rng)
     return guard, curl
 
 
@@ -135,6 +138,7 @@ async def executar_fonte(
     debug_html: Path | None = None,
     relogio: Relogio | None = None,
     rng: Random | None = None,
+    store: HealthStore | None = None,
 ) -> RunResult:
     """Roda a busca de uma fonte e devolve o ``RunResult`` (D101).
 
@@ -142,13 +146,15 @@ async def executar_fonte(
     ``vertical.modelo_params`` quando houver (``ParamsError`` em erro). Sem ``vertical``, roda
     como ``--bruto``: sem validação, pós-processadores nem schema. Sem ``fetcher``, cria o
     ``CurlCffiFetcher`` da spec e o fecha ao fim; sem ``clock``, usa ``datetime.now(UTC)``.
-    O ``Guard`` guarda o estado de saúde só em memória, por chamada (D70). ``relogio`` e ``rng``
+    O estado de saúde (espaçamento, disjuntor, orçamento por hora, robots.txt) mora em
+    ``store``; sem ele, num ``MemoriaHealthStore`` novo, só desta chamada (D70). A plataforma
+    passa o seu store para o estado atravessar chamadas e processos (D106). ``relogio`` e ``rng``
     são repassados ao ``Guard`` (espaçamento, disjuntor, orçamento e jitter); os testes os
     injetam para não esperar de verdade (D104, item 8). Sem eles, relógio do sistema e
     ``Random`` novo.
     """
     validados, buscas = prepara_buscas(spec, params, vertical)
-    guard, curl = monta_guard(spec, fetcher, relogio=relogio, rng=rng)
+    guard, curl = monta_guard(spec, fetcher, relogio=relogio, rng=rng, store=store)
     try:
         pipeline = monta_pipeline(
             spec, validados, vertical, clock, guard=guard, debug_html=debug_html

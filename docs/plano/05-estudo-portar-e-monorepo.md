@@ -2,6 +2,8 @@
 
 > **Nota (2026-12-07):** partes deste estudo foram superadas: códigos de saída do CLI (D53), argumentos do CLI na S4 (D54), descoberta de vertical (D55), golden "byte a byte" da fatia 2 (D46), finalidade da fatia 3 por `listingCategoryId` e não por prefixo de `tipo_imovel` (D32), nome da distribuição da vertical `scraper-imoveis` (D42), dependências do engine (D47), `--fetcher fake` substituído pelo `ArquivoFetcher` (D57), comando `scraper-engine scrape` (D62), fatia 5 dividida em S5a e S5b (D73). Parâmetros como objeto com `venda`/`aluguel` (D77, não "lista de blocos" nem `compra` da seção 3.5); busca e paginação em D78 a D84. Ver `docs/decisoes/`.
 
+> **Nota (2026-12-11):** a S6 segue D97 a D105 e a S7 segue D106 a D108. Na fatia 7: um único processo agendador e um laço (D107); "falha de uma fonte não afeta as outras" vale entre monitoramentos, e dentro de um monitoramento vale a D105, item 4; a "segunda instância" não é coordenada no MVP (S2, 4.5; D107).
+
 Data: 2026-12-04. Escopo: planejamento antes do bootstrap do repositório `Scraper-Imoveis`. Nada foi clonado, publicado ou enviado; nenhuma requisição foi feita à OLX ou a outro site alvo de scraping. Pesquisa web só em documentação, licenças e registros de pacotes (acessos em 2026-12-04, listados em "Fontes").
 
 Convenção: **[V]** verificado (li o código, a página ou o registro citado); **[NV]** não verificado (lembrança, inferência ou item que depende de teste); **[DECISÃO]** precisa de confirmação do usuário.

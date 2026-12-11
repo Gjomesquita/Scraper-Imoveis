@@ -450,6 +450,7 @@ class Pipeline:
         if self.guard is not None:
             res.requisicoes = list(self.guard.requisicoes)
             res.disjuntor, res.espacamento, res.orcamento = self.guard.instantaneo()
+            res.estado_saude = self.guard.store.estado_saude
         return res
 
     async def _pagina(

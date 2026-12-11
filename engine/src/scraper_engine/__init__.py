@@ -13,16 +13,23 @@ from scraper_engine.execucao import executar_fonte
 from scraper_engine.fetch import (
     ArquivoFetcher,
     CurlCffiFetcher,
+    EstadoDisjuntor,
+    EstadoDoDisjuntor,
+    EstadoPacer,
     FakeFetcher,
     Fetcher,
     FetchResult,
     Guard,
+    HealthStore,
     Kind,
     MemoriaHealthStore,
+    Relogio,
+    RobotsEmCache,
 )
 from scraper_engine.pipeline import Pipeline
 from scraper_engine.postprocess import ContextoPos, Descartar, PosProcessador
 from scraper_engine.result import (
+    ESTADO_SAUDE,
     BuscaResult,
     Outcome,
     PageResult,
@@ -55,6 +62,13 @@ __all__ = [
     "Guard",
     "Kind",
     "MemoriaHealthStore",
+    "HealthStore",
+    "EstadoDisjuntor",
+    "EstadoDoDisjuntor",
+    "EstadoPacer",
+    "RobotsEmCache",
+    "Relogio",
+    "ESTADO_SAUDE",
     "Requisicao",
     "StopReason",
     "Outcome",
