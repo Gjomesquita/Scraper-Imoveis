@@ -444,7 +444,7 @@ class Pipeline:
             guard.iniciar_run()
             if self.spec.robots_policy == "ignore" and any(self._usa_guard(u) for u in urls):
                 log.info("robots_policy ignore: o robots.txt não é buscado nem respeitado (M14)")
-        return RunResult(), _iso_utc(self.clock())
+        return RunResult(robots_policy=self.spec.robots_policy), _iso_utc(self.clock())
 
     def _encerra(self, res: RunResult) -> RunResult:
         if self.guard is not None:

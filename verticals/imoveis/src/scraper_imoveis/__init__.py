@@ -1,5 +1,7 @@
 """Vertical de imóveis: specs e pós-processamento; depende só do motor."""
 
+from pathlib import Path
+
 from scraper_engine import VerticalRegistrada
 
 from scraper_imoveis.params import ParamsImoveis
@@ -13,6 +15,9 @@ VERTICAL = VerticalRegistrada(
     vertical_yaml=caminho_vertical(),
     posprocessadores=POSPROCESSADORES,
     modelo_params=ParamsImoveis,
+    nome="Imóveis",
+    pasta_specs=Path(__file__).with_name("sources"),
+    fontes=("olx-imoveis.yaml",),
 )
 
 __all__ = ["VERTICAL", "ParamsImoveis", "__version__"]

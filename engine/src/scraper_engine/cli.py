@@ -43,53 +43,43 @@ import random
 import shutil
 import subprocess
 import sys
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
-from datetime import UTC, datetime
 from pathlib import Path
 from typing import IO, Any, NoReturn
-from urllib.parse import urlsplit
 
-from scraper_engine.busca import BuscaMontada, monta_buscas
+from scraper_engine.busca import BuscaMontada
 from scraper_engine.errors import ParamsError, SpecError, VerticalError
-from scraper_engine.fetch.arquivo import ArquivoFetcher
+from scraper_engine.execucao import (
+    eh_http,
+    monta_guard,
+    monta_pipeline,
+    prepara_buscas,
+    valida_hosts,
+)
 from scraper_engine.fetch.base import Fetcher
-from scraper_engine.fetch.classificacao import hosts_permitidos
 from scraper_engine.fetch.curl import CurlCffiFetcher
 from scraper_engine.fetch.guard import Guard
 from scraper_engine.fetch.relogio import Relogio
-from scraper_engine.fetch.saude import MemoriaHealthStore
 from scraper_engine.logging import JsonFormatter
 from scraper_engine.output.jsonl import dumps_line
 from scraper_engine.pipeline import Pipeline
-from scraper_engine.postprocess import PosProcessador
-from scraper_engine.result import Outcome, RunResult
+from scraper_engine.result import (
+    CODIGO_POR_OUTCOME,
+    SAIDA_FALHA,
+    SAIDA_OK,
+    SAIDA_PARCIAL,
+    RunResult,
+)
 from scraper_engine.spec.models import SourceSpec, load_spec
-from scraper_engine.spec.vertical import VerticalSpec, load_vertical
-from scraper_engine.verticais import VerticalRegistrada, descobrir_vertical, valida_params
+from scraper_engine.verticais import VerticalRegistrada, descobrir_vertical
+
+__all__ = ["CODIGO_POR_OUTCOME", "SAIDA_FALHA", "SAIDA_OK", "SAIDA_PARCIAL", "executar", "main"]
 
 log = logging.getLogger("scraper_engine.cli")
 
-SAIDA_OK = 0
-SAIDA_PARCIAL = 1
-SAIDA_FALHA = 2
-
-#: Código de saída por desfecho (D53).
-CODIGO_POR_OUTCOME: Mapping[Outcome, int] = {
-    "ok": SAIDA_OK,
-    "ok_empty_verified": SAIDA_OK,
-    "ok_empty_filtered": SAIDA_OK,
-    "partial": SAIDA_PARCIAL,
-    "failed": SAIDA_FALHA,
-    "skipped_breaker": SAIDA_FALHA,
-    "skipped_budget": SAIDA_FALHA,
-}
-
 #: Níveis aceitos por ``--log-level`` (D72).
 NIVEIS_DE_LOG = ("DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL")
-
-#: O que o CLI diz sobre onde fica o estado de saúde (D70).
-ESTADO_SAUDE = "memoria_do_processo"
 
 CarregarVertical = Callable[[str], VerticalRegistrada]
 
@@ -213,81 +203,11 @@ def _le_params(valor: str | None, stdin: IO[str]) -> dict[str, Any]:
     return params
 
 
-def _eh_http(url: str) -> bool:
-    return url.split(":", 1)[0].lower() in ("http", "https") if ":" in url else False
-
-
 def _valida_urls(urls: Sequence[str], spec: SourceSpec) -> None:
-    hosts = hosts_permitidos(spec)
-    for url in urls:
-        esquema = url.split(":", 1)[0].lower() if ":" in url else ""
-        if esquema in ("http", "https"):
-            host = (urlsplit(url).hostname or "").lower()
-            if not host:
-                raise _ErroDeUso(f"URL {url!r}: sem host")
-            if hosts and host not in hosts:
-                permitidos = ", ".join(sorted(hosts))
-                raise _ErroDeUso(
-                    f"URL {url!r}: host {host!r} fora dos hosts da spec ({permitidos})"
-                )
-        elif esquema != "file":
-            raise _ErroDeUso(
-                f"URL {url!r}: esquema não suportado; use file://, http:// ou https://"
-            )
-
-
-def estatisticas(
-    res: RunResult,
-    *,
-    fonte: str,
-    vertical: str,
-    bruto: bool,
-    codigo_saida: int,
-    robots_policy: str = "strict",
-) -> dict[str, Any]:
-    """Objeto de estatísticas emitido no stderr ao fim da run (uma linha JSON)."""
-    return {
-        "tipo": "estatisticas",
-        "fonte": fonte,
-        "vertical": vertical,
-        "bruto": bruto,
-        "outcome": res.outcome,
-        "codigo_saida": codigo_saida,
-        "stop_reason": res.stop_reason,
-        "robots_policy": robots_policy,
-        "estado_saude": ESTADO_SAUDE,
-        "n_paginas": res.n_paginas,
-        "paginas": [
-            {
-                "url": p.url,
-                "status": p.status,
-                "itens_brutos": p.itens_brutos,
-                "itens": p.itens,
-                "erro": p.erro,
-                "tipo": p.tipo,
-                "duplicados": p.duplicados,
-            }
-            for p in res.paginas
-        ],
-        "buscas": [b.como_dict() for b in res.buscas],
-        "itens_brutos": res.itens_brutos,
-        "itens": len(res.itens),
-        "duplicados": res.duplicados,
-        "total_anunciado": res.total_anunciado,
-        "page_size": res.page_size,
-        "descartados_por_motivo": res.descartados_por_motivo,
-        "erros_normalizacao": res.erros_normalizacao,
-        "enum_default_por_campo": res.enum_default_por_campo,
-        "erros_schema": res.erros_schema,
-        "avisos": res.avisos,
-        "itens_ubiquos": res.itens_ubiquos,
-        "falhas_por_tipo": res.falhas_por_tipo,
-        "requisicoes": [r.como_dict() for r in res.requisicoes],
-        "disjuntor": res.disjuntor,
-        "espacamento": res.espacamento,
-        "orcamento": res.orcamento,
-        "erros": res.erros,
-    }
+    try:
+        valida_hosts(list(urls), spec)
+    except ParamsError as exc:
+        raise _ErroDeUso(str(exc)) from exc
 
 
 @dataclass
@@ -329,26 +249,6 @@ def _pasta_debug(valor: str, verifica_ignorado: VerificaIgnorado) -> Path:
     return pasta
 
 
-def _monta_buscas(
-    spec: SourceSpec, params: dict[str, Any], registrada: VerticalRegistrada | None
-) -> tuple[dict[str, Any], list[BuscaMontada]]:
-    """Valida ``params`` pelo modelo da vertical (D78) e monta as buscas (D80)."""
-    if spec.search is None:
-        raise _ErroDeUso(f"a spec da fonte {spec.source!r} não tem bloco search: use --url")
-    if registrada is not None and registrada.modelo_params is not None:
-        params = valida_params(registrada.modelo_params, params)
-    elif registrada is not None:
-        log.warning(
-            "a vertical %r não registra modelo de parâmetros: --params não validado",
-            spec.vertical,
-        )
-    buscas = monta_buscas(spec, params)
-    for b in buscas:
-        if not _eh_http(b.url):
-            raise _ErroDeUso(f"busca {b.url!r}: só http(s) pagina (D68); use --url com file://")
-    return params, buscas
-
-
 def _monta_pipeline(
     args: argparse.Namespace,
     params: dict[str, Any] | None,
@@ -363,21 +263,16 @@ def _monta_pipeline(
             log.warning("--max-pages ignorado: com --url não há paginação (D80)")
     elif params is None:
         raise _ErroDeUso("informe --url ou --params (sem --url, as buscas vêm de --params)")
-    posprocessadores: Sequence[PosProcessador] = ()
-    vertical: VerticalSpec | None = None
     registrada: VerticalRegistrada | None = None
     if args.bruto:
         if params and urls:
             log.warning("--bruto: --params ignorado (só os pós-processadores o usam)")
     else:
         registrada = carregar_vertical(spec.vertical)
-        vertical = load_vertical(registrada.vertical_yaml)
-        posprocessadores = registrada.posprocessadores
     buscas: list[BuscaMontada] | None = None
     if not urls:
-        params, buscas = _monta_buscas(spec, params or {}, registrada)
+        params, buscas = prepara_buscas(spec, params or {}, registrada)
         urls = [b.url for b in buscas]
-        _valida_urls(urls, spec)
     debug_html = (
         _pasta_debug(args.debug_html, injecao.verifica_ignorado)
         if args.debug_html is not None
@@ -385,30 +280,11 @@ def _monta_pipeline(
     )
     guard: Guard | None = None
     curl: CurlCffiFetcher | None = None
-    if any(_eh_http(u) for u in urls):
-        fetcher_http = injecao.fetcher_http
-        if fetcher_http is None:
-            curl = CurlCffiFetcher(
-                impersonate=spec.fetch.impersonate, timeout_s=spec.fetch.timeout_s
-            )
-            fetcher_http = curl
-        guard = Guard(
-            spec,
-            fetcher_http,
-            store=MemoriaHealthStore(),
-            relogio=injecao.relogio,
-            rng=injecao.rng,
+    if any(eh_http(u) for u in urls):
+        guard, curl = monta_guard(
+            spec, injecao.fetcher_http, relogio=injecao.relogio, rng=injecao.rng
         )
-    pipeline = Pipeline(
-        spec,
-        ArquivoFetcher(),
-        lambda: datetime.now(UTC),
-        posprocessadores=posprocessadores,
-        vertical=vertical,
-        params=params,
-        guard=guard,
-        debug_html=debug_html,
-    )
+    pipeline = monta_pipeline(spec, params, registrada, None, guard=guard, debug_html=debug_html)
     return _Montagem(pipeline, curl, urls, buscas, args.max_pages)
 
 
@@ -448,13 +324,8 @@ def _scrape(
         stdout.write((dumps_line(item) + "\n").encode("utf-8"))
     stdout.flush()
     codigo = CODIGO_POR_OUTCOME[res.outcome]
-    stats = estatisticas(
-        res,
-        fonte=pipeline.spec.source,
-        vertical=pipeline.spec.vertical,
-        bruto=bool(args.bruto),
-        codigo_saida=codigo,
-        robots_policy=pipeline.spec.robots_policy,
+    stats = res.estatisticas(
+        fonte=pipeline.spec.source, vertical=pipeline.spec.vertical, bruto=bool(args.bruto)
     )
     stderr.write(json.dumps(stats, ensure_ascii=False, separators=(",", ":")) + "\n")
     stderr.flush()

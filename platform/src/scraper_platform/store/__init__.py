@@ -1,0 +1,88 @@
+"""Store do produto sobre SQLite (D103): catálogo, monitoramentos, verificações e marcas."""
+
+from scraper_platform.store.catalogo import (
+    CatalogoSincronizado,
+    FonteCatalogo,
+    TipoImovelCatalogo,
+    VerticalCatalogo,
+    fonte_id_por_slug,
+    sincronizar_catalogo,
+)
+from scraper_platform.store.consultas import (
+    Sumido,
+    historico_ofertas,
+    listar_eventos,
+    listar_eventos_para_notificar,
+    listar_presencas,
+    listar_sumidos,
+    marcar_eventos_vistos,
+    marcar_notificados,
+)
+from scraper_platform.store.marcas import marcar_exclusao, marcar_favorito
+from scraper_platform.store.monitoramentos import (
+    Monitoramento,
+    NovoMonitoramento,
+    OpcoesMonitoramento,
+    atualizar_monitoramento,
+    criar_monitoramento,
+    definir_fontes,
+    excluir_monitoramento,
+    fontes_do_monitoramento,
+    listar_monitoramentos,
+    obter_monitoramento,
+)
+from scraper_platform.store.retencao import (
+    ResultadoRetencao,
+    aplicar_retencao,
+    reter_anuncios,
+    reter_eventos_vistos,
+    reter_requisicao_log,
+)
+from scraper_platform.store.verificacoes import (
+    ResultadoFonte,
+    ResumoVerificacao,
+    encerrar_verificacoes_orfas,
+    falhar_verificacao,
+    iniciar_verificacao,
+    registrar_verificacao,
+)
+
+__all__ = [
+    "CatalogoSincronizado",
+    "FonteCatalogo",
+    "Monitoramento",
+    "NovoMonitoramento",
+    "OpcoesMonitoramento",
+    "ResultadoFonte",
+    "ResultadoRetencao",
+    "ResumoVerificacao",
+    "Sumido",
+    "TipoImovelCatalogo",
+    "VerticalCatalogo",
+    "aplicar_retencao",
+    "atualizar_monitoramento",
+    "criar_monitoramento",
+    "definir_fontes",
+    "encerrar_verificacoes_orfas",
+    "excluir_monitoramento",
+    "falhar_verificacao",
+    "fonte_id_por_slug",
+    "fontes_do_monitoramento",
+    "historico_ofertas",
+    "iniciar_verificacao",
+    "listar_eventos",
+    "listar_eventos_para_notificar",
+    "listar_monitoramentos",
+    "listar_presencas",
+    "listar_sumidos",
+    "marcar_eventos_vistos",
+    "marcar_exclusao",
+    "marcar_favorito",
+    "marcar_notificados",
+    "obter_monitoramento",
+    "registrar_verificacao",
+    "reter_anuncios",
+    "reter_eventos_vistos",
+    "reter_requisicao_log",
+    "sincronizar_catalogo",
+]

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
@@ -21,6 +22,24 @@ StopReason = Literal["completed", "max_pages", "budget", "error", "breaker"]
 
 #: Desfechos de uma run que não chegou a processar nenhuma página (D66).
 Pulado = Literal["skipped_breaker", "skipped_budget"]
+
+SAIDA_OK = 0
+SAIDA_PARCIAL = 1
+SAIDA_FALHA = 2
+
+#: Código de saída por desfecho (D53).
+CODIGO_POR_OUTCOME: Mapping[Outcome, int] = {
+    "ok": SAIDA_OK,
+    "ok_empty_verified": SAIDA_OK,
+    "ok_empty_filtered": SAIDA_OK,
+    "partial": SAIDA_PARCIAL,
+    "failed": SAIDA_FALHA,
+    "skipped_breaker": SAIDA_FALHA,
+    "skipped_budget": SAIDA_FALHA,
+}
+
+#: O que as estatísticas dizem sobre onde fica o estado de saúde (D70).
+ESTADO_SAUDE = "memoria_do_processo"
 
 
 @dataclass(frozen=True)
@@ -131,6 +150,8 @@ class RunResult:
     buscas: list[BuscaResult] = field(default_factory=list)
     #: Ids do aviso ``itens_ubiquos`` (D89), na ordem em que foram achados; só em buscas.
     itens_ubiquos: list[Any] = field(default_factory=list)
+    #: ``robots_policy`` da spec rodada (preenchido pelo ``Pipeline``); sai nas estatísticas.
+    robots_policy: str = "strict"
 
     @property
     def n_paginas(self) -> int:
@@ -183,3 +204,51 @@ class RunResult:
     def descartados_pos(self) -> int:
         """Itens descartados de propósito por pós-processadores (``pos:<motivo>``)."""
         return sum(n for k, n in self.descartados_por_motivo.items() if k.startswith("pos:"))
+
+    def estatisticas(self, *, fonte: str, vertical: str, bruto: bool = False) -> dict[str, Any]:
+        """Objeto de estatísticas da run (D63, D69, D75): a linha emitida no stderr pelo CLI.
+
+        ``codigo_saida`` é o código do CLI para o desfecho (D53).
+        """
+        return {
+            "tipo": "estatisticas",
+            "fonte": fonte,
+            "vertical": vertical,
+            "bruto": bruto,
+            "outcome": self.outcome,
+            "codigo_saida": CODIGO_POR_OUTCOME[self.outcome],
+            "stop_reason": self.stop_reason,
+            "robots_policy": self.robots_policy,
+            "estado_saude": ESTADO_SAUDE,
+            "n_paginas": self.n_paginas,
+            "paginas": [
+                {
+                    "url": p.url,
+                    "status": p.status,
+                    "itens_brutos": p.itens_brutos,
+                    "itens": p.itens,
+                    "erro": p.erro,
+                    "tipo": p.tipo,
+                    "duplicados": p.duplicados,
+                }
+                for p in self.paginas
+            ],
+            "buscas": [b.como_dict() for b in self.buscas],
+            "itens_brutos": self.itens_brutos,
+            "itens": len(self.itens),
+            "duplicados": self.duplicados,
+            "total_anunciado": self.total_anunciado,
+            "page_size": self.page_size,
+            "descartados_por_motivo": self.descartados_por_motivo,
+            "erros_normalizacao": self.erros_normalizacao,
+            "enum_default_por_campo": self.enum_default_por_campo,
+            "erros_schema": self.erros_schema,
+            "avisos": self.avisos,
+            "itens_ubiquos": self.itens_ubiquos,
+            "falhas_por_tipo": self.falhas_por_tipo,
+            "requisicoes": [r.como_dict() for r in self.requisicoes],
+            "disjuntor": self.disjuntor,
+            "espacamento": self.espacamento,
+            "orcamento": self.orcamento,
+            "erros": self.erros,
+        }
