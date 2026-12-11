@@ -96,3 +96,4 @@ As quatro que o plano de bootstrap exige antes do código, todas já decididas:
 | D93 | [Fixtures dos casos da verificação ao vivo](0093-fixtures-da-verificacao-ao-vivo.md) | Decidido |
 | D94 | [Caminho próprio por valor do parâmetro de `expand`](0094-caminho-por-valor-de-expand.md) | Decidido |
 | D95 | [Ajustes da S5c que os docs não cobriam](0095-ajustes-da-s5c.md) | Decidido |
+| D96 | [`expand_paths`, lista vazia e guardas na carga da spec](0096-expand-paths-na-spec.md) | Decidido |
