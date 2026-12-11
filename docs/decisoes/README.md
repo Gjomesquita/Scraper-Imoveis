@@ -104,3 +104,5 @@ As quatro que o plano de bootstrap exige antes do código, todas já decididas:
 | D101 | [API pública de execução do engine e fontes da vertical](0101-api-publica-de-execucao-do-engine.md) | Decidido |
 | D102 | [`estatisticas_json` e contadores da verificação com várias fontes](0102-estatisticas-por-fonte.md) | Decidido |
 | D103 | [Escopo e infraestrutura da S6](0103-escopo-de-infraestrutura-da-s6.md) | Decidido |
+| D104 | [Ajustes do banco da plataforma (S6)](0104-ajustes-do-store-da-s6.md) | Decidido |
+| D105 | [Execução do monitoramento e sincronização do catálogo (S6)](0105-execucao-e-catalogo-da-s6.md) | Decidido |
