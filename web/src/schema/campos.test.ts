@@ -4,6 +4,7 @@ import {
   aplicarMudanca,
   camposDoSchema,
   centavosParaReais,
+  opcoesDoCampo,
   opcoesValidas,
   paraParametros,
   reaisParaCentavos,
@@ -25,7 +26,7 @@ describe('campos do schema de imóveis', () => {
       finalidade: 'escolha',
       uf: 'escolha',
       tipos: 'escolha_multipla',
-      cidade: 'municipio',
+      cidades: 'municipios',
       bairros: 'lista_texto',
       preco_min_cent: 'dinheiro',
       preco_max_cent: 'dinheiro',
@@ -51,7 +52,16 @@ describe('campos do schema de imóveis', () => {
     expect(rotulos).toEqual(['Compra', 'Aluguel']);
   });
 
-  it('terreno só vale com finalidade venda (so_com)', () => {
+  it('a finalidade é o primeiro campo (D119 item 4)', () => {
+    expect(camposDoSchema(SCHEMA_IMOVEIS)[0]?.nome).toBe('finalidade');
+  });
+
+  it('terreno aparece sempre, mas só vale com finalidade venda (so_com)', () => {
+    expect(opcoesDoCampo(campo('tipos')).map((o) => o.valor)).toEqual([
+      'apartamento',
+      'casa',
+      'terreno',
+    ]);
     const tipos = campo('tipos');
     expect(opcoesValidas(tipos, { finalidade: 'aluguel' }).map((o) => o.valor)).toEqual([
       'apartamento',
@@ -66,10 +76,29 @@ describe('campos do schema de imóveis', () => {
     expect(depois.tipos).toEqual(['casa']);
   });
 
-  it('trocar a UF limpa a cidade (uf_campo)', () => {
-    const antes = { ...valoresIniciais(SCHEMA_IMOVEIS), uf: 'SP', cidade: 'Campinas' };
-    expect(aplicarMudanca(SCHEMA_IMOVEIS, antes, 'uf', 'SP').cidade).toBe('Campinas');
-    expect(aplicarMudanca(SCHEMA_IMOVEIS, antes, 'uf', 'MG').cidade).toBeNull();
+  it('marcar terreno com aluguel ou sem finalidade escolhe venda (D119 item 4)', () => {
+    for (const finalidade of ['aluguel', null]) {
+      const antes = { ...valoresIniciais(SCHEMA_IMOVEIS), finalidade, tipos: ['casa'] };
+      const depois = aplicarMudanca(SCHEMA_IMOVEIS, antes, 'tipos', ['casa', 'terreno']);
+      expect(depois).toMatchObject({ finalidade: 'venda', tipos: ['casa', 'terreno'] });
+    }
+  });
+
+  it('opção sem so_com ou já satisfeita não mexe em outras propriedades', () => {
+    const antes = { ...valoresIniciais(SCHEMA_IMOVEIS), finalidade: 'aluguel', tipos: [] };
+    expect(aplicarMudanca(SCHEMA_IMOVEIS, antes, 'tipos', ['casa']).finalidade).toBe('aluguel');
+    const venda = { ...antes, finalidade: 'venda', tipos: ['terreno'] };
+    const depois = aplicarMudanca(SCHEMA_IMOVEIS, venda, 'tipos', ['terreno', 'casa']);
+    expect(depois).toMatchObject({ finalidade: 'venda', tipos: ['terreno', 'casa'] });
+    // Desmarcar o terreno não volta a finalidade.
+    expect(aplicarMudanca(SCHEMA_IMOVEIS, depois, 'tipos', ['casa']).finalidade).toBe('venda');
+  });
+
+  it('trocar a UF limpa as cidades (uf_campo, D119 item 3)', () => {
+    const antes = { ...valoresIniciais(SCHEMA_IMOVEIS), uf: 'SP', cidades: ['Campinas', 'Santos'] };
+    expect(valoresIniciais(SCHEMA_IMOVEIS).cidades).toEqual([]);
+    expect(aplicarMudanca(SCHEMA_IMOVEIS, antes, 'uf', 'SP').cidades).toEqual(['Campinas', 'Santos']);
+    expect(aplicarMudanca(SCHEMA_IMOVEIS, antes, 'uf', 'MG').cidades).toEqual([]);
   });
 });
 
@@ -100,7 +129,7 @@ describe('objeto de parâmetros para a API', () => {
       finalidade: 'aluguel',
       uf: 'SP',
       tipos: ['apartamento'],
-      cidade: 'São Paulo',
+      cidades: ['São Paulo', ' Osasco ', ''],
       bairros: [' Pinheiros ', ''],
       preco_max_cent: 4500.5,
       quartos_min: 2,
@@ -109,7 +138,7 @@ describe('objeto de parâmetros para a API', () => {
       finalidade: 'aluguel',
       uf: 'SP',
       tipos: ['apartamento'],
-      cidade: 'São Paulo',
+      cidades: ['São Paulo', 'Osasco'],
       bairros: ['Pinheiros'],
       preco_max_cent: 450050,
       quartos_min: 2,

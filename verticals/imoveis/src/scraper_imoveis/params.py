@@ -7,10 +7,11 @@ exclude_none=True)``) alimenta o ``search`` da spec e os pós-processadores
 spec; os termos da fonte (``imoveis/venda``, ``estado-sp``, ``ps``, ``pe``, ``o``) ficam só na
 spec (D78).
 
-Na S5b (D79) a URL leva finalidade, tipo (apartamento e casa), UF e faixa de preço; ``cidade``,
-``bairros``, ``quartos_min``, ``area_min_m2`` e ``vagas_min`` são filtros depois da extração
-(``postprocess.py``). Pedir ``comercial`` é erro de uso (D79, D92) e ``outro`` também (D85).
-``terreno`` é aceito só com ``finalidade: venda`` (D92: terreno é sempre venda).
+Na S5b (D79) a URL leva finalidade, tipo (apartamento e casa), UF e faixa de preço; ``cidades``
+(D119: lista de municípios da UF), ``bairros``, ``quartos_min``, ``area_min_m2`` e ``vagas_min``
+são filtros depois da extração (``postprocess.py``). Pedir ``comercial`` é erro de uso (D79,
+D92) e ``outro`` também (D85). ``terreno`` é aceito só com ``finalidade: venda`` (D92: terreno
+é sempre venda).
 
 Dicas de interface (D114 item 3)
 --------------------------------
@@ -26,12 +27,13 @@ a validação: o servidor continua recusando com 422 o que este modelo recusa. F
     ``"so_com": {propriedade: valor}`` opcional. É a lista que a interface oferece e prevalece
     sobre o ``enum`` do schema (o schema pode descrever valores que a busca recusa, como
     ``comercial``). Em propriedade ``array``, escolha múltipla; nas demais, escolha simples.
-    Opção com ``so_com`` só vale quando cada propriedade citada tem o valor dado;
+    Opção com ``so_com`` só vale quando cada propriedade citada tem o valor dado; a interface
+    a mostra sempre e, ao marcá-la, ajusta as propriedades citadas (D119 item 4);
   - ``unidade``: só ``"centavos"`` por ora: o valor é inteiro em centavos; a interface mostra e
     recebe reais e envia ``reais × 100``;
-  - ``widget``: só ``"municipio"`` por ora: escolha de um município do Brasil, filtrada pela UF
-    da propriedade nomeada em ``uf_campo``. Sem ``widget``, a interface escolhe pelo tipo do
-    schema e por ``opcoes``.
+  - ``widget``: só ``"municipio"`` por ora: escolha de município do Brasil, filtrada pela UF
+    da propriedade nomeada em ``uf_campo``; em propriedade ``array``, escolha múltipla (D119
+    item 3). Sem ``widget``, a interface escolhe pelo tipo do schema e por ``opcoes``.
 
 Exemplo (propriedade ``tipos``)::
 
@@ -128,8 +130,11 @@ class ParamsImoveis(BaseModel):
         title="Tipos de imóvel",
         json_schema_extra=_ui(opcoes=_OPCOES_TIPOS),
     )
-    cidade: Nome | None = Field(
-        default=None, title="Cidade", json_schema_extra=_ui(widget="municipio", uf_campo="uf")
+    #: D119: municípios da UF; a oferta passa se a cidade dela, normalizada, está na lista (D50).
+    cidades: list[Nome] = Field(
+        default_factory=list,
+        title="Cidades",
+        json_schema_extra=_ui(widget="municipio", uf_campo="uf"),
     )
     bairros: list[Nome] = Field(default_factory=list, title="Bairros")
     preco_min_cent: Centavos | None = Field(

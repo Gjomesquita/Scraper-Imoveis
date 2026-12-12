@@ -12,14 +12,16 @@ import {
   TextInput,
 } from '@mantine/core';
 
-import type { LinhaMunicipio } from '../geo/proximidade';
-import { aplicarMudanca, camposDoSchema, opcoesValidas, type Campo, type Valores } from './campos';
+import type { LinhaMunicipio } from '../geo/useMunicipios';
+import { aplicarMudanca, camposDoSchema, opcoesDoCampo, type Campo, type Valores } from './campos';
 import type { SchemaVertical, ValorOpcao } from './tipos';
-import { SeletorMunicipio } from './widgets/SeletorMunicipio';
+import { SeletorMunicipio, SeletorMunicipios } from './widgets/SeletorMunicipio';
 
 // Formulário gerado do schema da vertical (D2, D116): o front não conhece imóveis; escolhe o
 // campo pelas dicas `x-ui` e, na falta delas, pelo tipo do JSON Schema. Componente controlado:
-// os valores ficam com quem o usa (MonitoramentoForm), na forma da interface (reais).
+// os valores ficam com quem o usa (MonitoramentoForm), na forma da interface (reais). Todas as
+// opções aparecem sempre; marcar uma cujo `so_com` não vale ajusta as propriedades citadas
+// (`aplicarMudanca`, D119 item 4).
 
 /** Até este número de opções, botões de rádio ou caixas de seleção; acima, lista suspensa. */
 const MAX_OPCOES_VISIVEIS = 8;
@@ -75,7 +77,7 @@ function CampoSchema({ campo, valores, erro, municipios, mudar }: CampoProps) {
 
   switch (campo.tipo) {
     case 'escolha': {
-      const opcoes = opcoesValidas(campo, valores);
+      const opcoes = opcoesDoCampo(campo);
       const deTexto = (s: string | null): ValorOpcao | null =>
         opcoes.find((o) => String(o.valor) === s)?.valor ?? null;
       const atual = valor === null || valor === undefined ? null : String(valor);
@@ -106,7 +108,7 @@ function CampoSchema({ campo, valores, erro, municipios, mudar }: CampoProps) {
     }
 
     case 'escolha_multipla': {
-      const opcoes = opcoesValidas(campo, valores);
+      const opcoes = opcoesDoCampo(campo);
       const atuais = (Array.isArray(valor) ? valor : []).map(String);
       const deTextos = (ss: string[]): ValorOpcao[] =>
         opcoes.filter((o) => ss.includes(String(o.valor))).map((o) => o.valor);
@@ -133,20 +135,32 @@ function CampoSchema({ campo, valores, erro, municipios, mudar }: CampoProps) {
       );
     }
 
-    case 'municipio': {
+    case 'municipio':
+    case 'municipios': {
       const ufCampo = campo.dicas.uf_campo;
-      const uf = ufCampo ? (valores[ufCampo] as string | null | undefined) ?? null : undefined;
-      const nome = typeof valor === 'string' && valor ? valor : null;
+      const daUf = ufCampo ? valores[ufCampo] : null;
+      const props = {
+        rotulo: campo.rotulo,
+        descricao: campo.base.description,
+        erro,
+        obrigatorio: campo.obrigatorio,
+        municipios,
+        uf: typeof daUf === 'string' && daUf ? daUf : null,
+      };
+      if (campo.tipo === 'municipios') {
+        return (
+          <SeletorMunicipios
+            {...props}
+            valor={Array.isArray(valor) ? valor.map(String) : []}
+            onChange={mudar}
+          />
+        );
+      }
       return (
         <SeletorMunicipio
-          rotulo={campo.rotulo}
-          descricao={campo.base.description}
-          erro={erro}
-          obrigatorio={campo.obrigatorio}
-          municipios={municipios}
-          uf={uf}
-          valor={nome && uf ? { nome, uf } : null}
-          onChange={(m) => mudar(m?.nome ?? null)}
+          {...props}
+          valor={typeof valor === 'string' && valor ? valor : null}
+          onChange={mudar}
         />
       );
     }

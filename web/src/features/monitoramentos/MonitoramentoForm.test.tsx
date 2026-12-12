@@ -17,7 +17,6 @@ vi.mock('../../geo/useMunicipios', () => ({
       ['Campinas', 'SP', -22.9056, -47.0608],
       ['Belo Horizonte', 'MG', -19.9167, -43.9345],
     ],
-    indice: null,
   }),
 }));
 
@@ -58,12 +57,12 @@ describe('MonitoramentoForm', () => {
     fireEvent.click(await screen.findByRole('radio', { name: 'Aluguel' }));
     fireEvent.change(entrada('Título'), { target: { value: '  Ape perto do trabalho ' } });
     escolher('UF', 'SP');
-    escolher('Cidade', 'São Paulo');
+    escolher('Cidades', 'São Paulo');
+    escolher('Cidades', 'Campinas');
     fireEvent.click(screen.getByRole('checkbox', { name: 'Apartamento' }));
     fireEvent.change(entrada('Preço máximo'), { target: { value: 'R$ 3.500,00' } });
     fireEvent.change(entrada('Quartos (mínimo)'), { target: { value: '2' } });
     escolher('Frequência', 'A cada 3 horas');
-    escolher('Cidade de referência', 'Campinas - SP');
     fireEvent.click(screen.getByRole('button', { name: 'Criar monitoramento' }));
 
     await waitFor(() => expect(aoSalvar).toHaveBeenCalled());
@@ -77,12 +76,10 @@ describe('MonitoramentoForm', () => {
         finalidade: 'aluguel',
         uf: 'SP',
         tipos: ['apartamento'],
-        cidade: 'São Paulo',
+        cidades: ['São Paulo', 'Campinas'],
         preco_max_cent: 350000,
         quartos_min: 2,
       },
-      referencia_cidade: 'Campinas',
-      referencia_uf: 'SP',
     });
   });
 
@@ -90,10 +87,12 @@ describe('MonitoramentoForm', () => {
     const { fetch, chamadas } = api();
     const aoSalvar = montar(fetch);
 
-    fireEvent.click(await screen.findByRole('radio', { name: 'Compra' }));
+    // D119 item 4: "Terreno" aparece com Aluguel, e marcá-lo escolhe "Compra".
+    fireEvent.click(await screen.findByRole('radio', { name: 'Aluguel' }));
     fireEvent.change(entrada('Título'), { target: { value: 'Terreno em BH' } });
     escolher('UF', 'MG');
     fireEvent.click(screen.getByRole('checkbox', { name: 'Terreno' }));
+    expect(screen.getByRole('radio', { name: 'Compra' })).toBeChecked();
     fireEvent.change(entrada('Preço mínimo'), { target: { value: 'R$ 150.000,00' } });
     escolher('Frequência', 'Diária');
     fireEvent.change(entrada('Hora (horário local)'), { target: { value: '09:30' } });
@@ -114,9 +113,16 @@ describe('MonitoramentoForm', () => {
         tipos: ['terreno'],
         preco_min_cent: 15000000,
       },
-      referencia_cidade: null,
-      referencia_uf: null,
     });
+    expect(corpoDoPost(chamadas)).not.toHaveProperty('referencia_cidade');
+    expect(corpoDoPost(chamadas)).not.toHaveProperty('referencia_uf');
+  });
+
+  it('sem cidade de referência nem distância no formulário (D119 item 1)', async () => {
+    const { fetch } = api();
+    montar(fetch);
+    await screen.findByRole('radio', { name: 'Aluguel' });
+    expect(screen.queryByText(/refer[êe]ncia|dist[âa]ncia/i)).not.toBeInTheDocument();
   });
 
   it('sem os obrigatórios não chama a API', async () => {
@@ -156,7 +162,7 @@ describe('MonitoramentoForm', () => {
     fireEvent.change(uf, { target: { value: 'SP' } });
     fireEvent.keyDown(uf, { key: 'Enter', code: 'Enter' });
     expect(uf).toHaveValue('SP');
-    expect(entrada('Cidade')).toBeEnabled();
+    expect(entrada('Cidades')).toBeEnabled();
     expect(corpoDoPost(chamadas)).toBeUndefined();
 
     fireEvent.click(screen.getByRole('button', { name: 'Criar monitoramento' }));

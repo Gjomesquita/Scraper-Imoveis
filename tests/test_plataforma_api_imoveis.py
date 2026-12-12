@@ -62,7 +62,9 @@ def test_schema_de_imoveis_e_o_do_modelo(cliente: TestClient) -> None:
 @pytest.mark.parametrize(
     ("parametros", "status"),
     [
-        ({"finalidade": "aluguel", "uf": "sp", "cidade": "Santos"}, 201),
+        ({"finalidade": "aluguel", "uf": "sp", "cidades": ["Santos", "Guarujá"]}, 201),
+        ({"finalidade": "aluguel", "uf": "SP", "cidade": "Santos"}, 422),  # D119: só ``cidades``
+        ({"finalidade": "aluguel", "uf": "SP", "cidades": "Santos"}, 422),  # D119: lista
         ({"finalidade": "venda", "uf": "SP", "tipos": ["terreno"]}, 201),
         ({"finalidade": "aluguel"}, 422),  # falta uf
         ({"finalidade": "compra", "uf": "SP"}, 422),
@@ -102,7 +104,7 @@ def _valores(propriedade: dict[str, Any]) -> list[Any]:
 
 
 def test_schema_traz_as_dicas_de_interface(cliente: TestClient) -> None:
-    """D114 item 3: rótulos em português, UFs, tipos efetivos, centavos e município."""
+    """D114 item 3: rótulos em português, UFs, tipos efetivos, centavos e municípios."""
     schema = cliente.get("/verticais/imoveis/schema").json()
     props = schema["properties"]
     # Rótulos: nenhum título automático do Pydantic (``Preco Min Cent``) sobra.
@@ -125,7 +127,9 @@ def test_schema_traz_as_dicas_de_interface(cliente: TestClient) -> None:
     com_unidade = {n for n, p in props.items() if "unidade" in p.get("x-ui", {})}
     assert com_unidade == {n for n in props if n.endswith("_cent")}
     assert all(props[n]["x-ui"]["unidade"] == "centavos" for n in com_unidade)
-    assert props["cidade"]["x-ui"] == {"widget": "municipio", "uf_campo": "uf"}
+    # D119 item 3: ``municipio`` numa ``array`` é escolha múltipla.
+    assert props["cidades"]["type"] == "array"
+    assert props["cidades"]["x-ui"] == {"widget": "municipio", "uf_campo": "uf"}
     # Terreno só com venda (D92), como dica na opção.
     so_com = {o["valor"]: o.get("so_com") for o in props["tipos"]["x-ui"]["opcoes"]}
     assert so_com == {"apartamento": None, "casa": None, "terreno": {"finalidade": "venda"}}

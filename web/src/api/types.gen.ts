@@ -494,10 +494,6 @@ export interface components {
             opcoes?: components["schemas"]["Opcoes"] | null;
             /** Fontes */
             fontes?: string[] | null;
-            /** Referencia Cidade */
-            referencia_cidade?: string | null;
-            /** Referencia Uf */
-            referencia_uf?: string | null;
         };
         /** MonitoramentoEntrada */
         MonitoramentoEntrada: {
@@ -521,10 +517,6 @@ export interface components {
             opcoes?: components["schemas"]["Opcoes"] | null;
             /** Fontes */
             fontes?: string[];
-            /** Referencia Cidade */
-            referencia_cidade?: string | null;
-            /** Referencia Uf */
-            referencia_uf?: string | null;
         };
         /** MonitoramentoSaida */
         MonitoramentoSaida: {
@@ -554,10 +546,6 @@ export interface components {
             opcoes: components["schemas"]["OpcoesSaida"];
             /** Fontes */
             fontes: string[];
-            /** Referencia Cidade */
-            referencia_cidade: string | null;
-            /** Referencia Uf */
-            referencia_uf: string | null;
             /** Ultima Execucao Em */
             ultima_execucao_em: string | null;
             /** Ultima Falha Em */
@@ -573,8 +561,8 @@ export interface components {
          * OfertaSaida
          * @description Uma linha da lista do monitoramento (``listar_presencas``).
          *
-         *     Nomes das colunas da ``oferta`` (D52); ``tipo_imovel`` é o slug. Sem coordenadas: a
-         *     distância é calculada no front pela cidade e UF (D114 item 2, D115).
+         *     Nomes das colunas da ``oferta`` (D52); ``tipo_imovel`` é o slug. Sem coordenadas nem
+         *     distância (D119 item 1).
          */
         OfertaSaida: {
             /** Anuncio Id */

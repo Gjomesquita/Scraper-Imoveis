@@ -88,8 +88,8 @@ Uma busca salva. Os parâmetros ficam em JSON validado pelo Pydantic da vertical
 | `parametros_json` | TEXT, obrigatória | Objeto JSON com os filtros da busca (finalidade, tipo, cidades, bairros, faixa de preço...), validado pelo Pydantic da vertical (C13) |
 | `parametros_versao` | INTEGER, obrigatória, padrão 1 | Versão do formato desse JSON. Quando o formato mudar, o código migra os JSONs antigos |
 | `opcoes_json` | TEXT, obrigatória, padrão `{}` | Ajustes por monitoramento, como `{"queda_min_cent":100,"sumico_apos":3}` |
-| `referencia_cidade` | TEXT | Cidade de referência para calcular distância (I11) |
-| `referencia_uf` | TEXT | UF da cidade de referência: duas letras maiúsculas (`GLOB`) |
+| `referencia_cidade` | TEXT | Cidade de referência para calcular distância (I11). *Nota 2026-12-12 (D119): sem uso; a coluna fica, vazia* |
+| `referencia_uf` | TEXT | UF da cidade de referência: duas letras maiúsculas (`GLOB`). *Nota 2026-12-12 (D119): sem uso* |
 | `ultima_execucao_em` | TEXT | Quando a última verificação rodou (UTC) |
 | `ultima_falha_em` | TEXT | Quando a última verificação falhou |
 | `ultima_falha_msg` | TEXT | Mensagem dessa falha, para mostrar na tela |

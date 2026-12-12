@@ -1,11 +1,13 @@
 // Regras puras do formulário gerado do schema da vertical (D116): que campo cada propriedade
-// vira, quais opções valem agora (`so_com`), a conversão reais ↔ centavos e a montagem do objeto
-// de parâmetros. Sem React; o `SchemaForm` só desenha o que sai daqui.
+// vira, quais opções valem agora (`so_com`), o ajuste das propriedades citadas ao marcar uma
+// opção (D119 item 4), a conversão reais ↔ centavos e a montagem do objeto de parâmetros. Sem
+// React; o `SchemaForm` só desenha o que sai daqui.
 
 import type { DicasUi, OpcaoUi, PropriedadeSchema, SchemaVertical, ValorOpcao } from './tipos';
 
 export type TipoCampo =
   | 'municipio'
+  | 'municipios'
   | 'escolha'
   | 'escolha_multipla'
   | 'dinheiro'
@@ -38,7 +40,8 @@ function desembrulhar(prop: PropriedadeSchema): PropriedadeSchema {
 }
 
 function tipoDoCampo(base: PropriedadeSchema, dicas: DicasUi): TipoCampo {
-  if (dicas.widget === 'municipio') return 'municipio';
+  // D119 item 3: o widget `municipio` numa `array` é escolha múltipla.
+  if (dicas.widget === 'municipio') return base.type === 'array' ? 'municipios' : 'municipio';
   if (dicas.opcoes) return base.type === 'array' ? 'escolha_multipla' : 'escolha';
   if (dicas.unidade === 'centavos') return 'dinheiro';
   if (base.enum) return 'escolha';
@@ -83,7 +86,11 @@ export function opcoesDoCampo(campo: Campo): OpcaoUi[] {
   return valores.map((valor) => ({ valor, rotulo: String(valor) }));
 }
 
-/** Uma opção com `so_com` só vale quando cada propriedade citada tem o valor dado. */
+/**
+ * Uma opção com `so_com` só vale quando cada propriedade citada tem o valor dado. A interface
+ * mostra todas as opções (`opcoesDoCampo`); marcar uma que não vale ajusta as propriedades
+ * citadas (`aplicarMudanca`, D119 item 4).
+ */
 export function opcaoValida(opcao: OpcaoUi, valores: Valores): boolean {
   if (!opcao.so_com) return true;
   return Object.entries(opcao.so_com).every(([prop, valor]) => valores[prop] === valor);
@@ -111,6 +118,7 @@ function vazio(valor: unknown): boolean {
 function valorVazio(campo: Campo): unknown {
   switch (campo.tipo) {
     case 'escolha_multipla':
+    case 'municipios':
     case 'lista_texto':
       return [];
     case 'booleano':
@@ -162,9 +170,21 @@ export function sanear(schema: SchemaVertical, valores: Valores): Valores {
   return saida;
 }
 
+/** Opções marcadas na mudança de `antes` para `depois` (as que não estavam marcadas). */
+function opcoesMarcadas(campo: Campo, antes: unknown, depois: unknown): OpcaoUi[] {
+  if (campo.tipo !== 'escolha' && campo.tipo !== 'escolha_multipla') return [];
+  const lista = (v: unknown): unknown[] => (Array.isArray(v) ? v : vazio(v) ? [] : [v]);
+  const anteriores = new Set(lista(antes));
+  const novas = lista(depois).filter((v) => !anteriores.has(v));
+  return opcoesDoCampo(campo).filter((o) => novas.includes(o.valor));
+}
+
 /**
- * Aplica a mudança de um campo: limpa o município que dependia da UF trocada (`uf_campo`) e
- * saneia as escolhas que dependiam do valor novo (`so_com`).
+ * Aplica a mudança de um campo:
+ * - a opção marcada cujo `so_com` não vale ajusta as propriedades citadas (D119 item 4: marcar
+ *   "Terreno" escolhe "Compra");
+ * - a UF trocada limpa os municípios que dependiam dela (`uf_campo`);
+ * - por fim, saneia as escolhas que deixaram de valer (`so_com`).
  */
 export function aplicarMudanca(
   schema: SchemaVertical,
@@ -172,12 +192,24 @@ export function aplicarMudanca(
   nome: string,
   valor: unknown,
 ): Valores {
+  const campos = camposDoSchema(schema);
   const novos: Valores = { ...valores, [nome]: valor };
-  if (valores[nome] !== valor) {
-    for (const campo of camposDoSchema(schema)) {
-      if (campo.tipo === 'municipio' && campo.dicas.uf_campo === nome) {
-        novos[campo.nome] = null;
+  const mudados = new Set<string>(valores[nome] !== valor ? [nome] : []);
+  const campo = campos.find((c) => c.nome === nome);
+  if (campo) {
+    for (const opcao of opcoesMarcadas(campo, valores[nome], valor)) {
+      for (const [prop, exigido] of Object.entries(opcao.so_com ?? {})) {
+        if (novos[prop] !== exigido) {
+          novos[prop] = exigido;
+          mudados.add(prop);
+        }
       }
+    }
+  }
+  for (const c of campos) {
+    const ufCampo = c.dicas.uf_campo;
+    if ((c.tipo === 'municipio' || c.tipo === 'municipios') && ufCampo && mudados.has(ufCampo)) {
+      novos[c.nome] = valorVazio(c);
     }
   }
   return sanear(schema, novos);
@@ -233,6 +265,7 @@ export function paraParametros(schema: SchemaVertical, valores: Valores): Valore
       case 'municipio':
         parametros[campo.nome] = String(valor).trim();
         break;
+      case 'municipios':
       case 'lista_texto': {
         const itens = (valor as unknown[]).map((v) => String(v).trim()).filter((v) => v !== '');
         if (itens.length > 0) parametros[campo.nome] = itens;

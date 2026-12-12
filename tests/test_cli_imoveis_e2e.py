@@ -57,9 +57,9 @@ def test_cli_reproduz_o_golden_da_vertical(caso: str) -> None:
     assert stats[0]["erros_schema"] == {}
 
 
-def test_cli_filtro_de_cidade_via_params() -> None:
+def test_cli_filtro_de_cidades_via_params() -> None:
     pagina = (FIXTURES / "aluguel_pagina_completa" / "page.html").as_uri()
-    proc = scrape("--url", pagina, "--params", json.dumps({"cidade": "São Paulo"}))
+    proc = scrape("--url", pagina, "--params", json.dumps({"cidades": ["São Paulo"]}))
     assert proc.returncode == 0, proc.stderr.decode("utf-8", "replace")
     itens = linhas_json(proc.stdout)
     assert itens

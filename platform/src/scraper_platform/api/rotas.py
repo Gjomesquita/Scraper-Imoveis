@@ -133,8 +133,6 @@ def _saida(rec: Recursos, mon: Monitoramento) -> MonitoramentoSaida:
             queda_min_cent=mon.opcoes.queda_min_cent, sumico_apos=mon.opcoes.sumico_apos
         ),
         fontes=fontes_escolhidas(rec.conn, mon.id),
-        referencia_cidade=mon.referencia_cidade,
-        referencia_uf=mon.referencia_uf,
         ultima_execucao_em=mon.ultima_execucao_em,
         ultima_falha_em=mon.ultima_falha_em,
         ultima_falha_msg=mon.ultima_falha_msg,
@@ -203,8 +201,6 @@ async def criar(entrada: MonitoramentoEntrada, rec: Rec) -> MonitoramentoSaida:
             OpcoesMonitoramento(), entrada.opcoes.model_dump() if entrada.opcoes else None
         ),
         fontes=entrada.fontes,
-        referencia_cidade=entrada.referencia_cidade,
-        referencia_uf=entrada.referencia_uf,
     )
     try:
         mon_id = criar_monitoramento(rec.conn, novo, agora=rec.agora())
@@ -240,8 +236,6 @@ async def alterar(
             "frequencia_min",
             "hora_diario_min",
             "notificar",
-            "referencia_cidade",
-            "referencia_uf",
             "fontes",
         )
         if nome in enviados

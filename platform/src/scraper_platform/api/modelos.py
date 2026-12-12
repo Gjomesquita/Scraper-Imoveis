@@ -66,8 +66,6 @@ class MonitoramentoEntrada(_Fechado):
     opcoes: Opcoes | None = None
     #: Slugs das fontes; vazio = todas as fontes da vertical (I10).
     fontes: list[str] = Field(default_factory=list)
-    referencia_cidade: str | None = None
-    referencia_uf: str | None = None
 
 
 class MonitoramentoAlteracao(_Fechado):
@@ -81,9 +79,6 @@ class MonitoramentoAlteracao(_Fechado):
     parametros: dict[str, Any] | None = None
     opcoes: Opcoes | None = None
     fontes: list[str] | None = None
-    #: ``null`` limpa (D113 item 3).
-    referencia_cidade: str | None = None
-    referencia_uf: str | None = None
 
 
 class MonitoramentoSaida(BaseModel):
@@ -99,8 +94,6 @@ class MonitoramentoSaida(BaseModel):
     opcoes: OpcoesSaida
     #: Fontes escolhidas; vazio = todas as fontes da vertical (I10).
     fontes: list[str]
-    referencia_cidade: str | None
-    referencia_uf: str | None
     ultima_execucao_em: str | None
     ultima_falha_em: str | None
     ultima_falha_msg: str | None
@@ -123,8 +116,8 @@ class EventosVistos(BaseModel):
 class OfertaSaida(BaseModel):
     """Uma linha da lista do monitoramento (``listar_presencas``).
 
-    Nomes das colunas da ``oferta`` (D52); ``tipo_imovel`` é o slug. Sem coordenadas: a
-    distância é calculada no front pela cidade e UF (D114 item 2, D115).
+    Nomes das colunas da ``oferta`` (D52); ``tipo_imovel`` é o slug. Sem coordenadas nem
+    distância (D119 item 1).
     """
 
     anuncio_id: int

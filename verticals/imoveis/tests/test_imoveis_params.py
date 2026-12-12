@@ -26,6 +26,7 @@ def test_minimo_e_finalidade_e_uf() -> None:
         "finalidade": "venda",
         "uf": "SP",
         "tipos": [],
+        "cidades": [],
         "bairros": [],
     }
 
@@ -35,7 +36,7 @@ def test_completo_sai_como_json_sem_nulos() -> None:
         finalidade="aluguel",
         uf=" rj ",
         tipos=["apartamento", "casa"],
-        cidade=" Niterói ",
+        cidades=[" Niterói ", "São Gonçalo"],
         bairros=["Icaraí", "Centro"],
         preco_min_cent=150000,
         preco_max_cent=400000,
@@ -47,7 +48,7 @@ def test_completo_sai_como_json_sem_nulos() -> None:
         "finalidade": "aluguel",
         "uf": "RJ",
         "tipos": ["apartamento", "casa"],
-        "cidade": "Niterói",
+        "cidades": ["Niterói", "São Gonçalo"],
         "bairros": ["Icaraí", "Centro"],
         "preco_min_cent": 150000,
         "preco_max_cent": 400000,
@@ -58,7 +59,7 @@ def test_completo_sai_como_json_sem_nulos() -> None:
 
 
 def test_nulos_valem_como_ausentes() -> None:
-    assert valida(finalidade="venda", uf="SP", cidade=None, preco_max_cent=None) == valida(
+    assert valida(finalidade="venda", uf="SP", quartos_min=None, preco_max_cent=None) == valida(
         finalidade="venda", uf="SP"
     )
 
@@ -75,7 +76,11 @@ def test_nulos_valem_como_ausentes() -> None:
         ({"finalidade": "venda", "uf": 35}, "uf"),
         ({"finalidade": "venda", "uf": "SP", "tipos": ["loja"]}, "tipos"),
         ({"finalidade": "venda", "uf": "SP", "tipos": "apartamento"}, "tipos"),
-        ({"finalidade": "venda", "uf": "SP", "cidade": "  "}, "cidade"),
+        ({"finalidade": "venda", "uf": "SP", "cidades": ["  "]}, "cidades"),
+        ({"finalidade": "venda", "uf": "SP", "cidades": ["Santos", ""]}, "cidades"),
+        ({"finalidade": "venda", "uf": "SP", "cidades": "Santos"}, "cidades"),
+        ({"finalidade": "venda", "uf": "SP", "cidades": [35]}, "cidades"),
+        ({"finalidade": "venda", "uf": "SP", "cidade": "Santos"}, "cidade"),
         ({"finalidade": "venda", "uf": "SP", "bairros": [""]}, "bairros"),
         ({"finalidade": "venda", "uf": "SP", "desconhecido": 1}, "desconhecido"),
         ({"finalidade": "venda", "uf": "SP", "preco_min_cent": -1}, "preco_min_cent"),
@@ -129,3 +134,22 @@ def test_faixa_de_preco_invertida_e_recusada() -> None:
 def test_contagens_aceitam_zero_e_area_aceita_fracao() -> None:
     validado = valida(finalidade="venda", uf="SP", quartos_min=0, vagas_min=0, area_min_m2=30.5)
     assert (validado["quartos_min"], validado["vagas_min"], validado["area_min_m2"]) == (0, 0, 30.5)
+
+
+def test_cidades_aceita_varias_e_lista_vazia() -> None:
+    """D119: ``cidades`` é lista opcional de municípios da UF; vazia não filtra."""
+    assert valida(finalidade="venda", uf="SP", cidades=[])["cidades"] == []
+    assert valida(finalidade="venda", uf="SP", cidades=["Santos", " Guarujá "])["cidades"] == [
+        "Santos",
+        "Guarujá",
+    ]
+
+
+def test_schema_de_cidades_e_lista_com_widget_de_municipio() -> None:
+    """D119 item 3 (ajusta a D116): ``municipio`` numa ``array`` é escolha múltipla."""
+    props = ParamsImoveis.model_json_schema()["properties"]
+    assert "cidade" not in props
+    assert props["cidades"]["type"] == "array"
+    assert props["cidades"]["items"]["type"] == "string"
+    assert props["cidades"]["x-ui"] == {"widget": "municipio", "uf_campo": "uf"}
+    assert list(props)[0] == "finalidade"

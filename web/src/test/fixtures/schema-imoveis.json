@@ -171,18 +171,13 @@
         ]
       }
     },
-    "cidade": {
-      "anyOf": [
-        {
-          "minLength": 1,
-          "type": "string"
-        },
-        {
-          "type": "null"
-        }
-      ],
-      "default": null,
-      "title": "Cidade",
+    "cidades": {
+      "items": {
+        "minLength": 1,
+        "type": "string"
+      },
+      "title": "Cidades",
+      "type": "array",
       "x-ui": {
         "uf_campo": "uf",
         "widget": "municipio"

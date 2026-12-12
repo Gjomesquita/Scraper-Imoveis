@@ -1548,28 +1548,6 @@
               }
             ],
             "title": "Fontes"
-          },
-          "referencia_cidade": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Referencia Cidade"
-          },
-          "referencia_uf": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Referencia Uf"
           }
         },
         "additionalProperties": false,
@@ -1628,28 +1606,6 @@
             },
             "type": "array",
             "title": "Fontes"
-          },
-          "referencia_cidade": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Referencia Cidade"
-          },
-          "referencia_uf": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Referencia Uf"
           }
         },
         "additionalProperties": false,
@@ -1723,28 +1679,6 @@
             "type": "array",
             "title": "Fontes"
           },
-          "referencia_cidade": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Referencia Cidade"
-          },
-          "referencia_uf": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Referencia Uf"
-          },
           "ultima_execucao_em": {
             "anyOf": [
               {
@@ -1800,8 +1734,6 @@
           "parametros_versao",
           "opcoes",
           "fontes",
-          "referencia_cidade",
-          "referencia_uf",
           "ultima_execucao_em",
           "ultima_falha_em",
           "ultima_falha_msg",
@@ -2054,7 +1986,7 @@
           "motivo_exclusao"
         ],
         "title": "OfertaSaida",
-        "description": "Uma linha da lista do monitoramento (``listar_presencas``).\n\nNomes das colunas da ``oferta`` (D52); ``tipo_imovel`` é o slug. Sem coordenadas: a\ndistância é calculada no front pela cidade e UF (D114 item 2, D115)."
+        "description": "Uma linha da lista do monitoramento (``listar_presencas``).\n\nNomes das colunas da ``oferta`` (D52); ``tipo_imovel`` é o slug. Sem coordenadas nem\ndistância (D119 item 1)."
       },
       "Opcoes": {
         "properties": {

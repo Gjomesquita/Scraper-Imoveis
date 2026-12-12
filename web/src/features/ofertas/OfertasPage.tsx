@@ -4,7 +4,6 @@ import {
   Alert,
   Anchor,
   Badge,
-  Box,
   Button,
   Card,
   Group,
@@ -28,23 +27,12 @@ import {
   type Oferta,
 } from '../../api/servicos';
 import { useSessao } from '../../auth/sessao';
-import { buscarMunicipio } from '../../geo/proximidade';
-import { useMunicipios } from '../../geo/useMunicipios';
 import { formatarCentavos, formatarDataHora, formatarNumero } from '../../utils/formatters';
-import {
-  comDistancia,
-  FILTROS_VAZIOS,
-  filtrarOfertas,
-  LIMITE_DISTANCIA_KM,
-  precoPrincipal,
-  ufsDaLista,
-  type Filtros,
-  type OfertaComDistancia,
-} from './filtros';
+import { FILTROS_VAZIOS, filtrarOfertas, precoPrincipal, ufsDaLista, type Filtros } from './filtros';
 
-// Ofertas do monitoramento (D115 item 1): cor de distância até a cidade de referência (escala
-// até 100 km, D115 item 6), filtros no front (D115 item 9), favorito e exclusão por
-// monitoramento (I9; D113, nota do contrato: o front relê a lista depois de cada marca).
+// Ofertas do monitoramento (D115 item 1): filtros no front (D115 item 9), favorito e exclusão
+// por monitoramento (I9; D113, nota do contrato: o front relê a lista depois de cada marca).
+// Sem cor nem filtro de distância (D119 item 1).
 
 /** Rótulos do dicionário de dados (4.5 e 4.7); `venda` aparece como "Compra" (D77). */
 const ROTULO_FINALIDADE: Record<string, string> = { venda: 'Compra', aluguel: 'Aluguel' };
@@ -64,7 +52,6 @@ interface Props {
 
 export function OfertasPage({ monitoramento, aoVoltar }: Props) {
   const { cliente } = useSessao();
-  const { indice } = useMunicipios();
   const [ofertas, setOfertas] = useState<Oferta[] | null>(null);
   const [incluirExcluidos, setIncluirExcluidos] = useState(false);
   const [filtros, setFiltros] = useState<Filtros>(FILTROS_VAZIOS);
@@ -88,14 +75,7 @@ export function OfertasPage({ monitoramento, aoVoltar }: Props) {
     };
   }, [cliente, monitoramento.id, incluirExcluidos, versao]);
 
-  const referencia = useMemo(
-    () => buscarMunicipio(indice, monitoramento.referencia_cidade, monitoramento.referencia_uf),
-    [indice, monitoramento.referencia_cidade, monitoramento.referencia_uf],
-  );
-  const linhas = useMemo(
-    () => filtrarOfertas(comDistancia(ofertas ?? [], referencia, indice), filtros),
-    [ofertas, referencia, indice, filtros],
-  );
+  const linhas = useMemo(() => filtrarOfertas(ofertas ?? [], filtros), [ofertas, filtros]);
 
   const marcar = async (acao: () => Promise<unknown>) => {
     try {
@@ -120,14 +100,9 @@ export function OfertasPage({ monitoramento, aoVoltar }: Props) {
           Voltar
         </Button>
       </Group>
-      <Text size="sm" c="dimmed">
-        {monitoramento.referencia_cidade
-          ? `Distância até ${monitoramento.referencia_cidade} - ${monitoramento.referencia_uf ?? ''}: verde perto, vermelho a partir de ${LIMITE_DISTANCIA_KM} km.`
-          : 'Sem cidade de referência: as ofertas ficam sem distância.'}
-      </Text>
 
       <Card withBorder radius="md" padding="sm">
-        <SimpleGrid cols={{ base: 2, sm: 4 }}>
+        <SimpleGrid cols={{ base: 2, sm: 3 }}>
           <Select
             label="UF"
             data={ufsDaLista(ofertas ?? [])}
@@ -135,14 +110,6 @@ export function OfertasPage({ monitoramento, aoVoltar }: Props) {
             onChange={(v) => mudarFiltro('uf', v)}
             clearable
             placeholder="Todas"
-          />
-          <NumberInput
-            label="Distância máx. (km)"
-            value={filtros.distanciaMaxKm ?? ''}
-            onChange={(v) => mudarFiltro('distanciaMaxKm', typeof v === 'number' ? v : null)}
-            min={0}
-            allowNegative={false}
-            disabled={!referencia}
           />
           <NumberInput
             label="Preço mín."
@@ -189,16 +156,16 @@ export function OfertasPage({ monitoramento, aoVoltar }: Props) {
         </Text>
       )}
 
-      {linhas.map((linha) => (
+      {linhas.map((oferta) => (
         <CartaoOferta
-          key={linha.oferta.anuncio_id}
-          linha={linha}
+          key={oferta.anuncio_id}
+          oferta={oferta}
           aoFavoritar={(favorito) =>
-            marcar(() => marcarFavorito(cliente, monitoramento.id, linha.oferta.anuncio_id, favorito))
+            marcar(() => marcarFavorito(cliente, monitoramento.id, oferta.anuncio_id, favorito))
           }
           aoExcluir={(excluido, motivo) =>
             marcar(() =>
-              marcarExclusao(cliente, monitoramento.id, linha.oferta.anuncio_id, excluido, motivo),
+              marcarExclusao(cliente, monitoramento.id, oferta.anuncio_id, excluido, motivo),
             )
           }
         />
@@ -208,13 +175,12 @@ export function OfertasPage({ monitoramento, aoVoltar }: Props) {
 }
 
 interface CartaoProps {
-  linha: OfertaComDistancia;
+  oferta: Oferta;
   aoFavoritar: (favorito: boolean) => void;
   aoExcluir: (excluido: boolean, motivo?: MotivoExclusao) => void;
 }
 
-function CartaoOferta({ linha, aoFavoritar, aoExcluir }: CartaoProps) {
-  const { oferta: o, proximidade } = linha;
+function CartaoOferta({ oferta: o, aoFavoritar, aoExcluir }: CartaoProps) {
   const finalidade = o.finalidade ? (ROTULO_FINALIDADE[o.finalidade] ?? o.finalidade) : null;
   const atributos = [
     o.tipo_imovel && capitalizar(o.tipo_imovel),
@@ -230,10 +196,7 @@ function CartaoOferta({ linha, aoFavoritar, aoExcluir }: CartaoProps) {
       withBorder
       radius="md"
       padding="sm"
-      style={{
-        borderLeft: `6px solid ${proximidade?.cor ?? 'var(--mantine-color-gray-3)'}`,
-        opacity: o.excluido ? 0.6 : 1,
-      }}
+      style={{ opacity: o.excluido ? 0.6 : 1 }}
     >
       <Group justify="space-between" align="flex-start" wrap="nowrap">
         <Stack gap={4} style={{ minWidth: 0 }}>
@@ -254,20 +217,7 @@ function CartaoOferta({ linha, aoFavoritar, aoExcluir }: CartaoProps) {
             Condomínio {formatarCentavos(o.condominio_cent)} · IPTU {formatarCentavos(o.iptu_cent)}
           </Text>
           {atributos.length > 0 && <Text size="sm">{atributos.join(' · ')}</Text>}
-          <Group gap="xs">
-            {local && <Text size="sm">{local}</Text>}
-            {proximidade && (
-              <Box
-                component="span"
-                fz="sm"
-                fw={700}
-                style={{ color: proximidade.corTexto }}
-                aria-label={`Distância: ${proximidade.rotulo}`}
-              >
-                {proximidade.rotulo}
-              </Box>
-            )}
-          </Group>
+          {local && <Text size="sm">{local}</Text>}
           <Text size="xs" c="dimmed">
             Vista pela primeira vez {formatarDataHora(o.primeira_vez)} · por último{' '}
             {formatarDataHora(o.ultima_vez)}

@@ -34,12 +34,12 @@ import {
 } from '../../schema/campos';
 import { SchemaForm } from '../../schema/SchemaForm';
 import type { SchemaVertical } from '../../schema/tipos';
-import { SeletorMunicipio, type MunicipioEscolhido } from '../../schema/widgets/SeletorMunicipio';
 import { FREQUENCIA_DIARIA, FREQUENCIAS, horaLocalParaUtcMin, horaParaMinutos } from './agenda';
 
 // Criação de monitoramento (D115 item 1). Esqueleto do `MonitoramentoForm` do Busca-rodas
-// (título, frequência, hora da diária, notificar, cidade de referência); os parâmetros vêm do
-// schema da vertical (SchemaForm, D116). Fontes vazias = todas as da vertical (I10).
+// (título, frequência, hora da diária, notificar; sem cidade de referência, D119 item 1); os
+// parâmetros vêm do schema da vertical (SchemaForm, D116). Fontes vazias = todas as da vertical
+// (I10).
 
 interface Props {
   aoSalvar: () => void;
@@ -51,7 +51,6 @@ interface CamposGerais {
   frequencia: string;
   hora: string;
   notificar: boolean;
-  referencia: MunicipioEscolhido | null;
 }
 
 export function MonitoramentoForm({ aoSalvar, aoCancelar }: Props) {
@@ -72,7 +71,6 @@ export function MonitoramentoForm({ aoSalvar, aoCancelar }: Props) {
       frequencia: '360',
       hora: '08:00',
       notificar: true,
-      referencia: null,
     },
     validate: {
       titulo: (v) => (v.trim() ? null : 'Informe um título'),
@@ -142,8 +140,6 @@ export function MonitoramentoForm({ aoSalvar, aoCancelar }: Props) {
       hora_diario_min: frequencia === FREQUENCIA_DIARIA ? horaLocalParaUtcMin(campos.hora) : null,
       notificar: campos.notificar,
       parametros: paraParametros(schema, parametros),
-      referencia_cidade: campos.referencia?.nome ?? null,
-      referencia_uf: campos.referencia?.uf ?? null,
     };
     setSalvando(true);
     setErro(null);
@@ -199,13 +195,6 @@ export function MonitoramentoForm({ aoSalvar, aoCancelar }: Props) {
                 {...form.getInputProps('hora')}
               />
             )}
-            <SeletorMunicipio
-              rotulo="Cidade de referência"
-              descricao="Para a distância de cada oferta (verde perto, vermelho longe)."
-              municipios={municipios}
-              valor={form.getValues().referencia}
-              onChange={(m) => form.setFieldValue('referencia', m)}
-            />
             <Switch
               label="Notificar novidades"
               mt="lg"

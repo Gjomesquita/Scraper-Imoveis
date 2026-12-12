@@ -1,85 +1,94 @@
 import { useMemo } from 'react';
-import { Select } from '@mantine/core';
+import { MultiSelect, Select } from '@mantine/core';
 
-import type { LinhaMunicipio } from '../../geo/proximidade';
+import type { LinhaMunicipio } from '../../geo/useMunicipios';
 
-// Seletor pesquisável de município, portado do Busca-rodas (`SeletorMinhaCidade.jsx`, 080bdb1).
-// Serve ao widget `municipio` do schema (D116 item 2, filtrado pela UF de `uf_campo`) e à cidade
-// de referência do monitoramento (sem filtro, rótulo "Cidade - UF").
+// Seletores pesquisáveis de município do widget `municipio` (D116 item 2), filtrados pela UF de
+// `uf_campo`. Em propriedade `array`, escolha múltipla (D119 item 3); nas demais, simples.
+// O simples foi portado do Busca-rodas (`SeletorMinhaCidade.jsx`, 080bdb1). O valor é o nome do
+// município como está na tabela: a UF já vem do campo `uf_campo`.
 
-export interface MunicipioEscolhido {
-  nome: string;
-  uf: string;
-}
-
-interface Props {
+interface Comuns {
   municipios: readonly LinhaMunicipio[] | null;
-  valor: MunicipioEscolhido | null;
-  onChange: (municipio: MunicipioEscolhido | null) => void;
   rotulo: string;
-  /** Só municípios desta UF; `undefined` = todos; `null` = UF ainda não escolhida. */
-  uf?: string | null;
+  /** Só municípios desta UF; `null` = UF ainda não escolhida (campo desabilitado). */
+  uf: string | null;
   descricao?: string;
   erro?: string;
   obrigatorio?: boolean;
 }
 
-const chave = (nome: string, uf: string) => `${nome}|${uf}`;
-
-export function SeletorMunicipio({
-  municipios,
-  valor,
-  onChange,
-  rotulo,
-  uf,
-  descricao,
-  erro,
-  obrigatorio,
-}: Props) {
-  const filtrarPorUf = uf !== undefined;
-  const dados = useMemo(() => {
-    if (!municipios || (filtrarPorUf && !uf)) return [];
-    return municipios
-      .filter(([, u]) => !filtrarPorUf || u === uf)
-      .map(([nome, u]) => ({
-        value: chave(nome, u),
-        label: filtrarPorUf ? nome : `${nome} - ${u}`,
-      }));
-  }, [municipios, filtrarPorUf, uf]);
-
-  const semUf = filtrarPorUf && !uf;
+/** Nomes da UF, na ordem da tabela, e o texto de espera. */
+function useOpcoes(municipios: readonly LinhaMunicipio[] | null, uf: string | null) {
+  const dados = useMemo(
+    () =>
+      !municipios || !uf
+        ? []
+        : [...new Set(municipios.filter(([, u]) => u === uf).map(([nome]) => nome))],
+    [municipios, uf],
+  );
   const placeholder = !municipios
     ? 'Carregando cidades...'
-    : semUf
+    : !uf
       ? 'Escolha a UF primeiro'
       : 'Digite para buscar uma cidade';
+  return { dados, placeholder, desabilitado: !municipios || !uf };
+}
 
-  const escolher = (escolhida: string | null) => {
-    if (!escolhida) {
-      onChange(null);
-      return;
-    }
-    const [nome = '', u = ''] = escolhida.split('|');
-    onChange(nome && u ? { nome, uf: u } : null);
-  };
+interface PropsSimples extends Comuns {
+  valor: string | null;
+  onChange: (nome: string | null) => void;
+}
 
+export function SeletorMunicipio({ valor, onChange, ...comuns }: PropsSimples) {
+  const { dados, placeholder, desabilitado } = useOpcoes(comuns.municipios, comuns.uf);
   return (
     <Select
-      label={rotulo}
-      description={descricao}
-      error={erro}
-      withAsterisk={obrigatorio}
+      label={comuns.rotulo}
+      description={comuns.descricao}
+      error={comuns.erro}
+      withAsterisk={comuns.obrigatorio}
       placeholder={placeholder}
       data={dados}
-      value={valor ? chave(valor.nome, valor.uf) : null}
-      onChange={escolher}
+      value={valor}
+      onChange={onChange}
       searchable
       // D117: Enter escolhe a primeira cidade filtrada, como no campo de UF.
       selectFirstOptionOnChange
       clearable
       limit={40}
       nothingFoundMessage="Nenhuma cidade"
-      disabled={!municipios || semUf}
+      disabled={desabilitado}
+    />
+  );
+}
+
+interface PropsMultiplo extends Comuns {
+  valor: readonly string[];
+  onChange: (nomes: string[]) => void;
+}
+
+export function SeletorMunicipios({ valor, onChange, ...comuns }: PropsMultiplo) {
+  const { dados, placeholder, desabilitado } = useOpcoes(comuns.municipios, comuns.uf);
+  return (
+    <MultiSelect
+      label={comuns.rotulo}
+      description={comuns.descricao}
+      error={comuns.erro}
+      withAsterisk={comuns.obrigatorio}
+      placeholder={valor.length > 0 ? undefined : placeholder}
+      data={dados}
+      value={[...valor]}
+      onChange={onChange}
+      searchable
+      // D117: Enter escolhe a primeira cidade filtrada.
+      selectFirstOptionOnChange
+      clearSearchOnChange
+      hidePickedOptions
+      clearable
+      limit={40}
+      nothingFoundMessage="Nenhuma cidade"
+      disabled={desabilitado}
     />
   );
 }

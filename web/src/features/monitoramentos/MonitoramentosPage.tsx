@@ -132,8 +132,6 @@ export function MonitoramentosPage({ aoCriar, aoVerOfertas }: Props) {
                 </Group>
                 <Text size="sm" c="dimmed">
                   {rotuloFrequencia(mon.frequencia_min, mon.hora_diario_min)}
-                  {mon.referencia_cidade &&
-                    ` · Referência: ${mon.referencia_cidade} - ${mon.referencia_uf ?? ''}`}
                 </Text>
                 <Text size="sm" c="dimmed">
                   Última execução: {formatarDataHora(mon.ultima_execucao_em)}

@@ -127,7 +127,7 @@ def test_condominio_zero_entra_como_zero() -> None:
 
 @pipeline_novo
 def test_filtro_de_cidade_e_finalidade_na_pagina_completa() -> None:
-    res = rodar("aluguel_pagina_completa", {"cidade": "sao paulo", "finalidade": "aluguel"})
+    res = rodar("aluguel_pagina_completa", {"cidades": ["sao paulo"], "finalidade": "aluguel"})
     descartes = {k: v for k, v in res.descartados_por_motivo.items() if k.startswith("pos:")}
     assert set(descartes) <= {"pos:cidade_diferente", "pos:sem_cidade"}
     assert len(res.itens) + sum(descartes.values()) == 50

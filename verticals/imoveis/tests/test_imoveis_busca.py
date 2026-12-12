@@ -132,11 +132,11 @@ def test_urls_montadas(params: dict[str, Any], esperadas: list[str]) -> None:
 
 
 def test_filtros_depois_da_extracao_nao_entram_na_url() -> None:
-    """D79: cidade, bairros, quartos, área e vagas não mudam a URL."""
+    """D79, D119: cidades, bairros, quartos, área e vagas não mudam a URL."""
     base = {"finalidade": "aluguel", "uf": "SP", "tipos": ["apartamento"]}
     com_filtros = {
         **base,
-        "cidade": "São Paulo",
+        "cidades": ["São Paulo", "Guarulhos"],
         "bairros": ["Moema"],
         "quartos_min": 2,
         "area_min_m2": 50,
@@ -255,7 +255,7 @@ def test_filtros_combinados_sobre_a_pagina_de_aluguel() -> None:
         {
             "finalidade": "aluguel",
             "uf": "SP",
-            "cidade": "sao paulo",
+            "cidades": ["sao paulo"],
             "quartos_min": 2,
             "area_min_m2": 50,
             "vagas_min": 1,

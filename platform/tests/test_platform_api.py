@@ -415,7 +415,8 @@ def test_crud_de_monitoramento(cliente: Cliente, catalogo_livros: NovoLivros) ->
         ({"frequencia_min": 1440}, "CHECK"),  # diário sem hora
         ({"hora_diario_min": 1440, "frequencia_min": 1440}, "CHECK"),
         ({"titulo": "   "}, "CHECK"),
-        ({"referencia_uf": "sp"}, "CHECK"),
+        ({"referencia_cidade": "Santos"}, "referencia_cidade"),  # D119 item 1
+        ({"referencia_uf": "SP"}, "referencia_uf"),
         ({"vertical": "outra"}, "outra"),  # vertical não instalada
         ({"fontes": ["nao-existe"]}, "nao-existe"),
         ({"opcoes": {"sumico_apos": 0}}, "sumico_apos"),
@@ -477,20 +478,19 @@ def test_alterar_e_atomico(
     assert not conn.in_transaction
 
 
-def test_alterar_referencias(cliente: Cliente, catalogo_livros: NovoLivros) -> None:
-    """D113 item 3: ``referencia_cidade`` e ``referencia_uf`` editáveis; ``null`` limpa."""
+def test_sem_cidade_de_referencia(cliente: Cliente, catalogo_livros: NovoLivros) -> None:
+    """D119 item 1: a referência sai da API; enviar é chave desconhecida (422) e a saída não a traz.
+
+    As colunas ``referencia_cidade`` e ``referencia_uf`` continuam no banco, sem uso.
+    """
     c = cliente()
-    mid = c.post("/monitoramentos", json=_corpo()).json()["id"]
-    r = c.patch(
-        f"/monitoramentos/{mid}", json={"referencia_cidade": "Santos", "referencia_uf": "SP"}
-    )
-    assert r.status_code == 200, r.text
-    assert (r.json()["referencia_cidade"], r.json()["referencia_uf"]) == ("Santos", "SP")
-    r = c.patch(f"/monitoramentos/{mid}", json={"referencia_uf": "sp"})
-    assert r.status_code == 422 and "CHECK" in r.text
-    assert c.get(f"/monitoramentos/{mid}").json()["referencia_uf"] == "SP"
-    r = c.patch(f"/monitoramentos/{mid}", json={"referencia_cidade": None, "referencia_uf": None})
-    assert (r.json()["referencia_cidade"], r.json()["referencia_uf"]) == (None, None)
+    mon = c.post("/monitoramentos", json=_corpo()).json()
+    assert not {"referencia_cidade", "referencia_uf"} & set(mon)
+    for campo, valor in (("referencia_cidade", "Santos"), ("referencia_uf", "SP")):
+        r = c.patch(f"/monitoramentos/{mon['id']}", json={campo: valor})
+        assert r.status_code == 422 and campo in r.text, r.text
+    assert c.get(f"/monitoramentos/{mon['id']}").json() == mon
+    assert not {"referencia_cidade", "referencia_uf"} & set(c.get("/monitoramentos").json()[0])
 
 
 def test_listas_tem_teto_de_200(cliente: Cliente, catalogo_livros: NovoLivros) -> None:

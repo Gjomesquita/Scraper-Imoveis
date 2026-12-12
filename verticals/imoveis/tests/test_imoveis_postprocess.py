@@ -116,7 +116,7 @@ def test_finalidade_ocupa_a_posicao_de_preco() -> None:
 def test_funcoes_nao_alteram_o_item_de_entrada() -> None:
     original = item()
     copia = copy.deepcopy(original)
-    aplicar_todos(original, ctx(cidade="sao paulo", bairros=["vila mariana"]))
+    aplicar_todos(original, ctx(cidades=["sao paulo"], bairros=["vila mariana"]))
     assert original == copia
 
 
@@ -201,17 +201,28 @@ def test_normalizar_nome(texto: str, esperado: str) -> None:
 
 def test_cidade_compara_sem_acento_e_sem_caixa() -> None:
     i = item(cidade="São Paulo")
-    assert filtrar_localizacao(i, ctx(cidade="sao paulo")) == i
-    assert filtrar_localizacao(i, ctx(cidade="SAO  PAULO")) == i
+    assert filtrar_localizacao(i, ctx(cidades=["sao paulo"])) == i
+    assert filtrar_localizacao(i, ctx(cidades=["SAO  PAULO"])) == i
+
+
+def test_cidades_aceita_qualquer_cidade_da_lista() -> None:
+    """D119: a oferta passa se a cidade dela, normalizada (D50), está na lista."""
+    lista = ["Santo André", "SÃO PAULO", "  guarulhos "]
+    for nome in ("Santo André", "São Paulo", "Guarulhos", "santo andre"):
+        i = item(cidade=nome)
+        assert filtrar_localizacao(i, ctx(cidades=lista)) == i
+    with pytest.raises(Descartar) as exc:
+        filtrar_localizacao(item(cidade="Campinas"), ctx(cidades=lista))
+    assert exc.value.motivo == "cidade_diferente"
 
 
 def test_cidade_diferente_e_sem_cidade() -> None:
     with pytest.raises(Descartar) as exc:
-        filtrar_localizacao(item(cidade="Santo André"), ctx(cidade="São Paulo"))
+        filtrar_localizacao(item(cidade="Santo André"), ctx(cidades=["São Paulo"]))
     assert exc.value.motivo == "cidade_diferente"
     for vazia in (None, "", "   "):
         with pytest.raises(Descartar) as exc:
-            filtrar_localizacao(item(cidade=vazia), ctx(cidade="São Paulo"))
+            filtrar_localizacao(item(cidade=vazia), ctx(cidades=["São Paulo", "Santos"]))
         assert exc.value.motivo == "sem_cidade"
 
 
@@ -229,7 +240,7 @@ def test_bairros_compara_sem_acento_e_descarta_fora_da_lista() -> None:
 def test_cidade_e_conferida_antes_do_bairro() -> None:
     with pytest.raises(Descartar) as exc:
         filtrar_localizacao(
-            item(cidade="Campinas", bairro=None), ctx(cidade="São Paulo", bairros=["Moema"])
+            item(cidade="Campinas", bairro=None), ctx(cidades=["São Paulo"], bairros=["Moema"])
         )
     assert exc.value.motivo == "cidade_diferente"
 
@@ -237,7 +248,7 @@ def test_cidade_e_conferida_antes_do_bairro() -> None:
 def test_sem_params_nada_e_filtrado() -> None:
     sem_local = item(cidade=None, bairro=None)
     assert filtrar_localizacao(sem_local, ctx()) == sem_local
-    assert filtrar_localizacao(sem_local, ctx(bairros=[])) == sem_local
+    assert filtrar_localizacao(sem_local, ctx(cidades=[], bairros=[])) == sem_local
 
 
 # --- mover_sem_coluna (D39) ---
@@ -315,7 +326,7 @@ def test_mover_sem_coluna_sem_os_campos_nao_cria_chave() -> None:
 
 def test_titulo_nunca_influencia_a_saida() -> None:
     """D18/I5: trocar o título só troca o título na saída."""
-    c = ctx(finalidade="aluguel", cidade="São Paulo")
+    c = ctx(finalidade="aluguel", cidades=["São Paulo"])
     a = aplicar_todos(item(titulo="Aluguel R$ 1.000 total, venda R$ 1 milhão"), c)
     b = aplicar_todos(item(titulo="x"), c)
     assert {k: v for k, v in a.items() if k != "titulo"} == {
@@ -472,7 +483,7 @@ def test_conferir_coerencia_mantem(
 
 def test_coerencia_vem_antes_dos_filtros_da_busca() -> None:
     """O injetado de terrenos numa busca de apartamentos sai pelo defeito, não pelo filtro."""
-    c = ctx(finalidade="venda", tipos=["apartamento"], cidade="Outra Cidade")
+    c = ctx(finalidade="venda", tipos=["apartamento"], cidades=["Outra Cidade"])
     with pytest.raises(Descartar) as exc:
         aplicar_todos(com_tipo("1100", "apartamento", "Venda - apartamento padrão"), c)
     assert exc.value.motivo == "tipo_conflitante"

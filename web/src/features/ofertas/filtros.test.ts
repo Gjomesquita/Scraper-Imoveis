@@ -1,7 +1,5 @@
 import type { Oferta } from '../../api/servicos';
-import { criarIndice } from '../../geo/proximidade';
 import {
-  comDistancia,
   FILTROS_VAZIOS,
   filtrarOfertas,
   precoDoFiltro,
@@ -36,13 +34,6 @@ const base: Oferta = {
   excluido: false,
   motivo_exclusao: null,
 };
-
-const indice = criarIndice([
-  ['São Paulo', 'SP', -23.5505, -46.6333],
-  ['Campinas', 'SP', -22.9056, -47.0608],
-  ['Belo Horizonte', 'MG', -19.9167, -43.9345],
-]);
-const referencia = { nome: 'São Paulo', uf: 'SP', lat: -23.5505, lon: -46.6333 };
 
 // Totais como a coluna gerada do banco (0001_inicial.sql): aluguel + condomínio + IPTU, só
 // quando há aluguel.
@@ -82,9 +73,8 @@ const ofertas: Oferta[] = [
     total_completo: null,
   },
 ];
-const linhas = comDistancia(ofertas, referencia, indice);
 const ids = (f: Partial<typeof FILTROS_VAZIOS>) =>
-  filtrarOfertas(linhas, { ...FILTROS_VAZIOS, ...f }).map((l) => l.oferta.anuncio_id);
+  filtrarOfertas(ofertas, { ...FILTROS_VAZIOS, ...f }).map((o) => o.anuncio_id);
 
 describe('filtros da lista de ofertas', () => {
   it('preço principal é o da finalidade', () => {
@@ -92,17 +82,11 @@ describe('filtros da lista de ofertas', () => {
     expect(precoPrincipal(ofertas[2] as Oferta)).toBe(50000000);
   });
 
-  it('distância com a escala de 100 km', () => {
-    expect(linhas[0]?.proximidade?.rotulo).toBe('0 km');
-    expect(linhas[1]?.proximidade?.km).toBeGreaterThan(80);
-    expect(linhas[2]?.proximidade?.cor).toBe('hsl(0 75% 45%)');
-    expect(linhas[3]?.proximidade).toBeNull();
-  });
-
-  it('sem filtro, tudo; por UF; por distância; por preço', () => {
+  it('sem filtro, tudo; por UF; por preço', () => {
     expect(ids({})).toEqual([1, 2, 3, 4]);
     expect(ids({ uf: 'MG' })).toEqual([3]);
-    expect(ids({ distanciaMaxKm: 100 })).toEqual([1, 2]);
+    // D119 item 1: sem filtro de distância.
+    expect(Object.keys(FILTROS_VAZIOS).sort()).toEqual(['precoMaxCent', 'precoMinCent', 'uf']);
     expect(ids({ precoMinCent: 250000, precoMaxCent: 400000 })).toEqual([1]);
     expect(ids({ precoMinCent: 1000000 })).toEqual([3]);
   });

@@ -9,7 +9,10 @@ export type ValorOpcao = string | number | boolean;
 export interface OpcaoUi {
   valor: ValorOpcao;
   rotulo: string;
-  /** A opção só vale quando cada propriedade citada tem o valor dado. */
+  /**
+   * A opção só vale quando cada propriedade citada tem o valor dado. Ela aparece sempre; marcá-la
+   * ajusta as propriedades citadas (D119 item 4).
+   */
   so_com?: Record<string, unknown>;
 }
 
@@ -17,7 +20,10 @@ export interface DicasUi {
   opcoes?: OpcaoUi[];
   /** Por ora só `centavos`: inteiro em centavos; a interface mostra e recebe reais. */
   unidade?: 'centavos';
-  /** Por ora só `municipio`, com `uf_campo` apontando a propriedade da UF. */
+  /**
+   * Por ora só `municipio`, com `uf_campo` apontando a propriedade da UF. Em propriedade `array`,
+   * escolha múltipla (D119 item 3).
+   */
   widget?: 'municipio';
   uf_campo?: string;
 }

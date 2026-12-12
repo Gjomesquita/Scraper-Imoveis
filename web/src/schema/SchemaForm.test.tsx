@@ -2,7 +2,7 @@
 import { useState } from 'react';
 import { fireEvent, screen, within } from '@testing-library/react';
 
-import type { LinhaMunicipio } from '../geo/proximidade';
+import type { LinhaMunicipio } from '../geo/useMunicipios';
 import { renderizar } from '../test/render';
 import { entrada } from '../test/campos';
 import { SCHEMA_IMOVEIS } from '../test/schema';
@@ -12,6 +12,7 @@ import { SchemaForm } from './SchemaForm';
 const MUNICIPIOS: LinhaMunicipio[] = [
   ['São Paulo', 'SP', -23.5505, -46.6333],
   ['Campinas', 'SP', -22.9056, -47.0608],
+  ['Santos', 'SP', -23.9608, -46.3336],
   ['Belo Horizonte', 'MG', -19.9167, -43.9345],
 ];
 
@@ -42,7 +43,7 @@ describe('SchemaForm com o schema de imóveis', () => {
     montar();
     for (const rotulo of [
       'UF',
-      'Cidade',
+      'Cidades',
       'Bairros',
       'Preço mínimo',
       'Preço máximo',
@@ -56,6 +57,20 @@ describe('SchemaForm com o schema de imóveis', () => {
     expect(screen.getByRole('group', { name: /Tipos de imóvel/ })).toBeInTheDocument();
   });
 
+  it('a finalidade vem primeiro no formulário (D119 item 4)', () => {
+    const { container } = renderizar(
+      <SchemaForm
+        schema={SCHEMA_IMOVEIS}
+        valores={valoresIniciais(SCHEMA_IMOVEIS)}
+        onChange={() => {}}
+        municipios={MUNICIPIOS}
+      />,
+    );
+    const grade = container.querySelector('.mantine-SimpleGrid-root');
+    const primeiro = grade?.firstElementChild as HTMLElement | null;
+    expect(primeiro).toContainElement(screen.getByRole('radiogroup', { name: /Finalidade/ }));
+  });
+
   it('finalidade com "Compra" e "Aluguel"; tipos sem comercial nem outro', () => {
     montar();
     expect(screen.getByRole('radio', { name: 'Compra' })).toBeInTheDocument();
@@ -65,18 +80,30 @@ describe('SchemaForm com o schema de imóveis', () => {
     expect(screen.queryByRole('checkbox', { name: /comercial|outro/i })).not.toBeInTheDocument();
   });
 
-  it('terreno só aparece com Compra e sai ao trocar para Aluguel (so_com)', () => {
-    const saida = montar();
-    expect(screen.queryByRole('checkbox', { name: 'Terreno' })).not.toBeInTheDocument();
+  it('"Terreno" aparece sempre, mesmo sem finalidade e com Aluguel (D119 item 4)', () => {
+    montar();
+    expect(screen.getByRole('checkbox', { name: 'Terreno' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('radio', { name: 'Aluguel' }));
+    expect(screen.getByRole('checkbox', { name: 'Terreno' })).toBeInTheDocument();
+  });
 
-    fireEvent.click(screen.getByRole('radio', { name: 'Compra' }));
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Terreno' }));
+  it('marcar "Terreno" escolhe "Compra"; trocar para Aluguel tira o terreno (D92, D119)', () => {
+    const saida = montar();
+    fireEvent.click(screen.getByRole('radio', { name: 'Aluguel' }));
     fireEvent.click(screen.getByRole('checkbox', { name: 'Casa' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Terreno' }));
     expect(saida.valores).toMatchObject({ finalidade: 'venda', tipos: ['casa', 'terreno'] });
+    expect(screen.getByRole('radio', { name: 'Compra' })).toBeChecked();
 
     fireEvent.click(screen.getByRole('radio', { name: 'Aluguel' }));
-    expect(screen.queryByRole('checkbox', { name: 'Terreno' })).not.toBeInTheDocument();
     expect(saida.valores).toMatchObject({ finalidade: 'aluguel', tipos: ['casa'] });
+    expect(screen.getByRole('checkbox', { name: 'Terreno' })).not.toBeChecked();
+  });
+
+  it('marcar "Terreno" sem finalidade também escolhe "Compra"', () => {
+    const saida = montar();
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Terreno' }));
+    expect(saida.valores).toMatchObject({ finalidade: 'venda', tipos: ['terreno'] });
   });
 
   it('UF pela sigla, numa lista com as 27', () => {
@@ -100,40 +127,52 @@ describe('SchemaForm com o schema de imóveis', () => {
     expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
   });
 
-  it('widget de município: espera a UF e lista só as cidades dela', () => {
+  it('cidades: espera a UF, lista só as cidades dela e aceita várias (D119 item 3)', () => {
     const saida = montar();
-    const cidade = entrada('Cidade');
-    expect(cidade).toBeDisabled();
-    expect(cidade).toHaveAttribute('placeholder', 'Escolha a UF primeiro');
+    const cidades = entrada('Cidades');
+    expect(cidades).toBeDisabled();
+    expect(cidades).toHaveAttribute('placeholder', 'Escolha a UF primeiro');
 
     fireEvent.click(entrada('UF'));
     fireEvent.click(screen.getByRole('option', { name: 'SP' }));
     expect(saida.valores.uf).toBe('SP');
 
-    const habilitada = entrada('Cidade');
+    const habilitada = entrada('Cidades');
     expect(habilitada).toBeEnabled();
     fireEvent.click(habilitada);
     const lista = screen.getByRole('listbox');
     const nomes = within(lista)
       .getAllByRole('option')
       .map((o) => o.textContent);
-    expect(nomes).toEqual(['São Paulo', 'Campinas']);
+    expect(nomes).toEqual(['São Paulo', 'Campinas', 'Santos']);
 
     fireEvent.click(within(lista).getByRole('option', { name: 'Campinas' }));
-    expect(saida.valores.cidade).toBe('Campinas');
-    expect(paraParametros(SCHEMA_IMOVEIS, saida.valores)).toMatchObject({ uf: 'SP', cidade: 'Campinas' });
+    fireEvent.click(screen.getByRole('option', { name: 'Santos' }));
+    expect(saida.valores.cidades).toEqual(['Campinas', 'Santos']);
+    expect(paraParametros(SCHEMA_IMOVEIS, saida.valores)).toMatchObject({
+      uf: 'SP',
+      cidades: ['Campinas', 'Santos'],
+    });
   });
 
-  it('widget de município: digitar filtra e Enter escolhe a cidade filtrada (D117)', () => {
+  it('cidades: trocar a UF limpa as cidades escolhidas', () => {
+    const saida = montar({ uf: 'SP', cidades: ['Campinas', 'Santos'] });
+    fireEvent.click(entrada('UF'));
+    fireEvent.click(screen.getByRole('option', { name: 'MG' }));
+    expect(saida.valores).toMatchObject({ uf: 'MG', cidades: [] });
+    fireEvent.click(entrada('Cidades'));
+    expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual(['Belo Horizonte']);
+  });
+
+  it('cidades: digitar filtra e Enter escolhe a cidade filtrada (D117)', () => {
     const saida = montar({ uf: 'SP' });
-    const cidade = entrada('Cidade');
-    fireEvent.click(cidade);
-    fireEvent.change(cidade, { target: { value: 'camp' } });
+    const cidades = entrada('Cidades');
+    fireEvent.click(cidades);
+    fireEvent.change(cidades, { target: { value: 'camp' } });
     expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual(['Campinas']);
 
-    fireEvent.keyDown(cidade, { key: 'Enter', code: 'Enter' });
-    expect(saida.valores.cidade).toBe('Campinas');
-    expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+    fireEvent.keyDown(cidades, { key: 'Enter', code: 'Enter' });
+    expect(saida.valores.cidades).toEqual(['Campinas']);
   });
 
   it('dinheiro: a tela recebe reais e a API recebe centavos', () => {
