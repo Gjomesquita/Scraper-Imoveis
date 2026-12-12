@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <!-- Ícone provisório (D115 item 10): casa com lupa. A arte definitiva pode trocar depois. -->
+  <rect width="512" height="512" rx="96" fill="#228be6"/>
+  <path d="M256 96 72 256h56v152h112V304h32v104h40V256h56z" fill="#fff"/>
+  <circle cx="356" cy="356" r="64" fill="#228be6" stroke="#fff" stroke-width="28"/>
+  <path d="m400 400 56 56" stroke="#fff" stroke-width="32" stroke-linecap="round"/>
+</svg>

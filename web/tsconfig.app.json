@@ -16,6 +16,7 @@
     "moduleDetection": "force",
     "noEmit": true,
     "jsx": "react-jsx",
+    "resolveJsonModule": true,
 
     /* Verificação estrita */
     "strict": true,
@@ -26,5 +27,7 @@
     "noUncheckedSideEffectImports": true,
     "erasableSyntaxOnly": true
   },
-  "include": ["src"]
+  "include": ["src"],
+  // O service worker tem lib própria (WebWorker): tsconfig.sw.json.
+  "exclude": ["src/pwa/sw.ts"]
 }

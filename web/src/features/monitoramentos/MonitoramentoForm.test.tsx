@@ -1,0 +1,144 @@
+// Criação de monitoramento de aluguel e de compra pelo formulário gerado do schema (`05`,
+// critério da fatia 9), com a API simulada (sem rede).
+import { fireEvent, screen, waitFor } from '@testing-library/react';
+
+import { criarCliente } from '../../api/client';
+import { SessaoContexto } from '../../auth/sessao';
+import { fetchFalso, json, type Chamada } from '../../test/fetchFalso';
+import { renderizar } from '../../test/render';
+import { entrada } from '../../test/campos';
+import { SCHEMA_IMOVEIS } from '../../test/schema';
+import { MonitoramentoForm } from './MonitoramentoForm';
+
+vi.mock('../../geo/useMunicipios', () => ({
+  useMunicipios: () => ({
+    municipios: [
+      ['São Paulo', 'SP', -23.5505, -46.6333],
+      ['Campinas', 'SP', -22.9056, -47.0608],
+      ['Belo Horizonte', 'MG', -19.9167, -43.9345],
+    ],
+    indice: null,
+  }),
+}));
+
+function api(criar: (c: Chamada) => Response = (c) => json({ id: 1, ...(c.corpo as object) }, 201)) {
+  return fetchFalso((c) => {
+    if (c.metodo === 'GET' && c.url === '/verticais')
+      return json([{ slug: 'imoveis', nome: 'Imóveis', fontes: [] }]);
+    if (c.metodo === 'GET' && c.url === '/verticais/imoveis/schema') return json(SCHEMA_IMOVEIS);
+    if (c.metodo === 'POST' && c.url === '/monitoramentos') return criar(c);
+    return json({ detail: `rota inesperada ${c.metodo} ${c.url}` }, 404);
+  });
+}
+
+function montar(f: typeof fetch) {
+  const aoSalvar = vi.fn();
+  const cliente = criarCliente({ baseUrl: '', token: 't', fetch: f });
+  renderizar(
+    <SessaoContexto.Provider value={{ cliente, sair: () => {} }}>
+      <MonitoramentoForm aoSalvar={aoSalvar} aoCancelar={() => {}} />
+    </SessaoContexto.Provider>,
+  );
+  return aoSalvar;
+}
+
+function escolher(rotulo: string, opcao: string) {
+  fireEvent.click(entrada(rotulo));
+  fireEvent.click(screen.getByRole('option', { name: opcao }));
+}
+
+const corpoDoPost = (chamadas: Chamada[]) =>
+  chamadas.find((c) => c.metodo === 'POST' && c.url === '/monitoramentos')?.corpo;
+
+describe('MonitoramentoForm', () => {
+  it('cria um monitoramento de aluguel', async () => {
+    const { fetch, chamadas } = api();
+    const aoSalvar = montar(fetch);
+
+    fireEvent.click(await screen.findByRole('radio', { name: 'Aluguel' }));
+    fireEvent.change(entrada('Título'), { target: { value: '  Ape perto do trabalho ' } });
+    escolher('UF', 'SP');
+    escolher('Cidade', 'São Paulo');
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Apartamento' }));
+    fireEvent.change(entrada('Preço máximo'), { target: { value: 'R$ 3.500,00' } });
+    fireEvent.change(entrada('Quartos (mínimo)'), { target: { value: '2' } });
+    escolher('Frequência', 'A cada 3 horas');
+    escolher('Cidade de referência', 'Campinas - SP');
+    fireEvent.click(screen.getByRole('button', { name: 'Criar monitoramento' }));
+
+    await waitFor(() => expect(aoSalvar).toHaveBeenCalled());
+    expect(corpoDoPost(chamadas)).toEqual({
+      vertical: 'imoveis',
+      titulo: 'Ape perto do trabalho',
+      frequencia_min: 180,
+      hora_diario_min: null,
+      notificar: true,
+      parametros: {
+        finalidade: 'aluguel',
+        uf: 'SP',
+        tipos: ['apartamento'],
+        cidade: 'São Paulo',
+        preco_max_cent: 350000,
+        quartos_min: 2,
+      },
+      referencia_cidade: 'Campinas',
+      referencia_uf: 'SP',
+    });
+  });
+
+  it('cria um monitoramento de compra de terreno, diário na hora local', async () => {
+    const { fetch, chamadas } = api();
+    const aoSalvar = montar(fetch);
+
+    fireEvent.click(await screen.findByRole('radio', { name: 'Compra' }));
+    fireEvent.change(entrada('Título'), { target: { value: 'Terreno em BH' } });
+    escolher('UF', 'MG');
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Terreno' }));
+    fireEvent.change(entrada('Preço mínimo'), { target: { value: 'R$ 150.000,00' } });
+    escolher('Frequência', 'Diária');
+    fireEvent.change(entrada('Hora (horário local)'), { target: { value: '09:30' } });
+    fireEvent.click(screen.getByRole('switch', { name: 'Notificar novidades' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Criar monitoramento' }));
+
+    await waitFor(() => expect(aoSalvar).toHaveBeenCalled());
+    // 09:30 local gravado em UTC (D108 item 1), no fuso de quem roda o teste
+    const utc = (((9 * 60 + 30 + new Date().getTimezoneOffset()) % 1440) + 1440) % 1440;
+    expect(corpoDoPost(chamadas)).toMatchObject({
+      titulo: 'Terreno em BH',
+      frequencia_min: 1440,
+      hora_diario_min: utc,
+      notificar: false,
+      parametros: {
+        finalidade: 'venda',
+        uf: 'MG',
+        tipos: ['terreno'],
+        preco_min_cent: 15000000,
+      },
+      referencia_cidade: null,
+      referencia_uf: null,
+    });
+  });
+
+  it('sem os obrigatórios não chama a API', async () => {
+    const { fetch, chamadas } = api();
+    montar(fetch);
+    await screen.findByRole('radio', { name: 'Aluguel' });
+    fireEvent.click(screen.getByRole('button', { name: 'Criar monitoramento' }));
+    expect(await screen.findByText('Informe um título')).toBeInTheDocument();
+    expect(screen.getAllByText('Obrigatório')).toHaveLength(2);
+    expect(corpoDoPost(chamadas)).toBeUndefined();
+  });
+
+  it('mostra o detail do 422 do servidor', async () => {
+    const { fetch } = api(() =>
+      json({ detail: [{ loc: ['body', 'titulo'], msg: 'muito longo', type: 'x' }] }, 422),
+    );
+    const aoSalvar = montar(fetch);
+    fireEvent.click(await screen.findByRole('radio', { name: 'Aluguel' }));
+    fireEvent.change(entrada('Título'), { target: { value: 'X' } });
+    escolher('UF', 'SP');
+    fireEvent.click(screen.getByRole('button', { name: 'Criar monitoramento' }));
+    expect(await screen.findByText('titulo: muito longo')).toBeInTheDocument();
+    expect(aoSalvar).not.toHaveBeenCalled();
+  });
+});

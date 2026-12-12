@@ -1,0 +1,237 @@
+// Regras puras do formulário gerado do schema da vertical (D116): que campo cada propriedade
+// vira, quais opções valem agora (`so_com`), a conversão reais ↔ centavos e a montagem do objeto
+// de parâmetros. Sem React; o `SchemaForm` só desenha o que sai daqui.
+
+import type { DicasUi, OpcaoUi, PropriedadeSchema, SchemaVertical, ValorOpcao } from './tipos';
+
+export type TipoCampo =
+  | 'municipio'
+  | 'escolha'
+  | 'escolha_multipla'
+  | 'dinheiro'
+  | 'inteiro'
+  | 'numero'
+  | 'texto'
+  | 'lista_texto'
+  | 'booleano'
+  | 'desconhecido';
+
+export interface Campo {
+  nome: string;
+  rotulo: string;
+  obrigatorio: boolean;
+  tipo: TipoCampo;
+  /** A propriedade sem o `anyOf: [X, null]` dos opcionais do Pydantic. */
+  base: PropriedadeSchema;
+  dicas: DicasUi;
+}
+
+/** Valores do formulário, na forma da interface (dinheiro em reais). */
+export type Valores = Record<string, unknown>;
+
+/** Tira o `anyOf: [X, {type: null}]` que o Pydantic gera para campo opcional. */
+function desembrulhar(prop: PropriedadeSchema): PropriedadeSchema {
+  if (!prop.anyOf) return prop;
+  const naoNulos = prop.anyOf.filter((p) => p.type !== 'null');
+  if (naoNulos.length !== 1 || !naoNulos[0]) return prop;
+  return naoNulos[0];
+}
+
+function tipoDoCampo(base: PropriedadeSchema, dicas: DicasUi): TipoCampo {
+  if (dicas.widget === 'municipio') return 'municipio';
+  if (dicas.opcoes) return base.type === 'array' ? 'escolha_multipla' : 'escolha';
+  if (dicas.unidade === 'centavos') return 'dinheiro';
+  if (base.enum) return 'escolha';
+  switch (base.type) {
+    case 'array':
+      if (base.items?.enum) return 'escolha_multipla';
+      return base.items?.type === 'string' ? 'lista_texto' : 'desconhecido';
+    case 'integer':
+      return 'inteiro';
+    case 'number':
+      return 'numero';
+    case 'string':
+      return 'texto';
+    case 'boolean':
+      return 'booleano';
+    default:
+      return 'desconhecido';
+  }
+}
+
+/** Campos na ordem das propriedades do schema. */
+export function camposDoSchema(schema: SchemaVertical): Campo[] {
+  const obrigatorios = new Set(schema.required ?? []);
+  return Object.entries(schema.properties).map(([nome, prop]) => {
+    const base = desembrulhar(prop);
+    const dicas = prop['x-ui'] ?? {};
+    return {
+      nome,
+      rotulo: prop.title ?? base.title ?? nome,
+      obrigatorio: obrigatorios.has(nome),
+      tipo: tipoDoCampo(base, dicas),
+      base,
+      dicas,
+    };
+  });
+}
+
+/** Todas as opções do campo: `x-ui.opcoes` prevalece sobre o `enum` (D116 item 2). */
+export function opcoesDoCampo(campo: Campo): OpcaoUi[] {
+  if (campo.dicas.opcoes) return campo.dicas.opcoes;
+  const valores = campo.base.enum ?? campo.base.items?.enum ?? [];
+  return valores.map((valor) => ({ valor, rotulo: String(valor) }));
+}
+
+/** Uma opção com `so_com` só vale quando cada propriedade citada tem o valor dado. */
+export function opcaoValida(opcao: OpcaoUi, valores: Valores): boolean {
+  if (!opcao.so_com) return true;
+  return Object.entries(opcao.so_com).every(([prop, valor]) => valores[prop] === valor);
+}
+
+export function opcoesValidas(campo: Campo, valores: Valores): OpcaoUi[] {
+  return opcoesDoCampo(campo).filter((o) => opcaoValida(o, valores));
+}
+
+/** Centavos (inteiro da API) → reais (número da interface). */
+export const centavosParaReais = (centavos: number): number => centavos / 100;
+
+/** Reais da interface → centavos inteiros para a API (D116 item 2: `reais × 100`). */
+export const reaisParaCentavos = (reais: number): number => Math.round(reais * 100);
+
+function vazio(valor: unknown): boolean {
+  return (
+    valor === undefined ||
+    valor === null ||
+    (typeof valor === 'string' && valor.trim() === '') ||
+    (Array.isArray(valor) && valor.length === 0)
+  );
+}
+
+function valorVazio(campo: Campo): unknown {
+  switch (campo.tipo) {
+    case 'escolha_multipla':
+    case 'lista_texto':
+      return [];
+    case 'booleano':
+      return false;
+    case 'dinheiro':
+    case 'inteiro':
+    case 'numero':
+      return '';
+    default:
+      return null;
+  }
+}
+
+/** Valores iniciais: os parâmetros salvos (centavos viram reais), o `default` ou vazio. */
+export function valoresIniciais(schema: SchemaVertical, parametros: Valores = {}): Valores {
+  const valores: Valores = {};
+  for (const campo of camposDoSchema(schema)) {
+    const salvo = parametros[campo.nome];
+    const padrao = schema.properties[campo.nome]?.default;
+    const origem = salvo !== undefined ? salvo : padrao;
+    if (vazio(origem)) {
+      valores[campo.nome] = valorVazio(campo);
+    } else if (campo.tipo === 'dinheiro' && typeof origem === 'number') {
+      valores[campo.nome] = centavosParaReais(origem);
+    } else {
+      valores[campo.nome] = origem;
+    }
+  }
+  return sanear(schema, valores);
+}
+
+/**
+ * Tira das escolhas os valores que deixaram de valer por `so_com` (por exemplo, terreno ao
+ * trocar a finalidade para aluguel). Devolve o mesmo objeto quando nada muda.
+ */
+export function sanear(schema: SchemaVertical, valores: Valores): Valores {
+  let saida = valores;
+  for (const campo of camposDoSchema(schema)) {
+    if (campo.tipo !== 'escolha' && campo.tipo !== 'escolha_multipla') continue;
+    const validos = new Set<ValorOpcao>(opcoesValidas(campo, valores).map((o) => o.valor));
+    const atual = valores[campo.nome];
+    if (campo.tipo === 'escolha_multipla' && Array.isArray(atual)) {
+      const filtrado = atual.filter((v) => validos.has(v as ValorOpcao));
+      if (filtrado.length !== atual.length) saida = { ...saida, [campo.nome]: filtrado };
+    } else if (campo.tipo === 'escolha' && !vazio(atual) && !validos.has(atual as ValorOpcao)) {
+      saida = { ...saida, [campo.nome]: null };
+    }
+  }
+  return saida;
+}
+
+/**
+ * Aplica a mudança de um campo: limpa o município que dependia da UF trocada (`uf_campo`) e
+ * saneia as escolhas que dependiam do valor novo (`so_com`).
+ */
+export function aplicarMudanca(
+  schema: SchemaVertical,
+  valores: Valores,
+  nome: string,
+  valor: unknown,
+): Valores {
+  const novos: Valores = { ...valores, [nome]: valor };
+  if (valores[nome] !== valor) {
+    for (const campo of camposDoSchema(schema)) {
+      if (campo.tipo === 'municipio' && campo.dicas.uf_campo === nome) {
+        novos[campo.nome] = null;
+      }
+    }
+  }
+  return sanear(schema, novos);
+}
+
+/** Erros que a interface acusa antes de enviar: só obrigatório vazio; o resto é do servidor. */
+export function validar(schema: SchemaVertical, valores: Valores): Record<string, string> {
+  const erros: Record<string, string> = {};
+  for (const campo of camposDoSchema(schema)) {
+    if (campo.obrigatorio && vazio(valores[campo.nome])) {
+      erros[campo.nome] = 'Obrigatório';
+    }
+  }
+  return erros;
+}
+
+/**
+ * Objeto de parâmetros para a API (D77): só os campos preenchidos e as opções que valem agora,
+ * com dinheiro em centavos. O servidor continua validando (D116 item 3).
+ */
+export function paraParametros(schema: SchemaVertical, valores: Valores): Valores {
+  const limpos = sanear(schema, valores);
+  const parametros: Valores = {};
+  for (const campo of camposDoSchema(schema)) {
+    const valor = limpos[campo.nome];
+    if (vazio(valor) || campo.tipo === 'desconhecido') continue;
+    switch (campo.tipo) {
+      case 'dinheiro':
+        parametros[campo.nome] = reaisParaCentavos(Number(valor));
+        break;
+      case 'inteiro':
+        parametros[campo.nome] = Math.trunc(Number(valor));
+        break;
+      case 'numero':
+        parametros[campo.nome] = Number(valor);
+        break;
+      case 'texto':
+      case 'municipio':
+        parametros[campo.nome] = String(valor).trim();
+        break;
+      case 'lista_texto': {
+        const itens = (valor as unknown[]).map((v) => String(v).trim()).filter((v) => v !== '');
+        if (itens.length > 0) parametros[campo.nome] = itens;
+        break;
+      }
+      case 'booleano':
+        // Só vai se ligado ou se o schema não tem padrão: falso igual ao padrão é omitido.
+        if (valor === true || schema.properties[campo.nome]?.default === undefined) {
+          parametros[campo.nome] = Boolean(valor);
+        }
+        break;
+      default:
+        parametros[campo.nome] = valor;
+    }
+  }
+  return parametros;
+}

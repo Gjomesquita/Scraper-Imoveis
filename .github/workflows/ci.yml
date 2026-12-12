@@ -84,6 +84,8 @@ jobs:
           cache: npm
           cache-dependency-path: web/package-lock.json
       - run: npm ci
+      # D115 item 8: o types.gen.ts versionado tem de ser o gerado do openapi.json.
+      - run: npm run gen:types && git diff --exit-code -- src/api/types.gen.ts
       - run: npm run lint
       - run: npm run typecheck
       - run: npm test -- --run
