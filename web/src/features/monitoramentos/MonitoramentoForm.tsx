@@ -25,7 +25,13 @@ import {
 } from '../../api/servicos';
 import { useSessao } from '../../auth/sessao';
 import { useMunicipios } from '../../geo/useMunicipios';
-import { paraParametros, validar, valoresIniciais, type Valores } from '../../schema/campos';
+import {
+  paraParametros,
+  revalidarErros,
+  validar,
+  valoresIniciais,
+  type Valores,
+} from '../../schema/campos';
 import { SchemaForm } from '../../schema/SchemaForm';
 import type { SchemaVertical } from '../../schema/tipos';
 import { SeletorMunicipio, type MunicipioEscolhido } from '../../schema/widgets/SeletorMunicipio';
@@ -119,6 +125,12 @@ export function MonitoramentoForm({ aoSalvar, aoCancelar }: Props) {
     return Object.keys(erros).length === 0;
   };
 
+  /** Guarda os parâmetros e tira o aviso dos campos que passaram a valer (D117 item 1). */
+  const mudarParametros = (novos: Valores) => {
+    setParametros(novos);
+    if (schema) setErrosParametros((erros) => revalidarErros(schema, novos, erros));
+  };
+
   const salvar = form.onSubmit(async (campos) => {
     if (!vertical || !schema || !parametrosValidos()) return;
 
@@ -207,7 +219,7 @@ export function MonitoramentoForm({ aoSalvar, aoCancelar }: Props) {
             <SchemaForm
               schema={schema}
               valores={parametros}
-              onChange={setParametros}
+              onChange={mudarParametros}
               erros={errosParametros}
               municipios={municipios}
             />

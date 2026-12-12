@@ -7,6 +7,7 @@ import {
   opcoesValidas,
   paraParametros,
   reaisParaCentavos,
+  revalidarErros,
   validar,
   valoresIniciais,
 } from './campos';
@@ -144,5 +145,21 @@ describe('objeto de parâmetros para a API', () => {
       uf: 'Obrigatório',
     });
     expect(validar(SCHEMA_IMOVEIS, { finalidade: 'venda', uf: 'SP' })).toEqual({});
+  });
+
+  it('o erro sai quando o campo passa a valer e não volta antes do próximo envio (D117)', () => {
+    const vazios = valoresIniciais(SCHEMA_IMOVEIS);
+    const erros = validar(SCHEMA_IMOVEIS, vazios);
+
+    const comUf = { ...vazios, uf: 'SP' };
+    const depois = revalidarErros(SCHEMA_IMOVEIS, comUf, erros);
+    expect(depois).toEqual({ finalidade: 'Obrigatório' });
+
+    // Mudança que não resolve nada devolve o mesmo objeto (sem renderizar à toa).
+    expect(revalidarErros(SCHEMA_IMOVEIS, { ...comUf, quartos_min: 2 }, depois)).toBe(depois);
+
+    // Limpar a UF de novo não traz o aviso de volta: isso é do envio (validar).
+    expect(revalidarErros(SCHEMA_IMOVEIS, vazios, depois)).toEqual({ finalidade: 'Obrigatório' });
+    expect(revalidarErros(SCHEMA_IMOVEIS, vazios, {})).toEqual({});
   });
 });

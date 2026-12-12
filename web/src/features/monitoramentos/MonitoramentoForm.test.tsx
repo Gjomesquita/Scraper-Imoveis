@@ -129,6 +129,41 @@ describe('MonitoramentoForm', () => {
     expect(corpoDoPost(chamadas)).toBeUndefined();
   });
 
+  it('o aviso "Obrigatório" da UF some ao escolher a UF (D117)', async () => {
+    const { fetch } = api();
+    montar(fetch);
+    await screen.findByRole('radio', { name: 'Aluguel' });
+    fireEvent.click(screen.getByRole('button', { name: 'Criar monitoramento' }));
+    expect(await screen.findAllByText('Obrigatório')).toHaveLength(2);
+    expect(entrada('UF')).toHaveAttribute('aria-invalid', 'true');
+
+    escolher('UF', 'SP');
+    expect(screen.getAllByText('Obrigatório')).toHaveLength(1);
+    expect(entrada('UF')).not.toHaveAttribute('aria-invalid', 'true');
+
+    fireEvent.click(screen.getByRole('radio', { name: 'Aluguel' }));
+    expect(screen.queryByText('Obrigatório')).not.toBeInTheDocument();
+  });
+
+  it('Enter na UF escolhe a opção filtrada e o envio leva a UF (D117)', async () => {
+    const { fetch, chamadas } = api();
+    const aoSalvar = montar(fetch);
+    fireEvent.click(await screen.findByRole('radio', { name: 'Aluguel' }));
+    fireEvent.change(entrada('Título'), { target: { value: 'Ape' } });
+
+    const uf = entrada('UF');
+    fireEvent.click(uf);
+    fireEvent.change(uf, { target: { value: 'SP' } });
+    fireEvent.keyDown(uf, { key: 'Enter', code: 'Enter' });
+    expect(uf).toHaveValue('SP');
+    expect(entrada('Cidade')).toBeEnabled();
+    expect(corpoDoPost(chamadas)).toBeUndefined();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Criar monitoramento' }));
+    await waitFor(() => expect(aoSalvar).toHaveBeenCalled());
+    expect(corpoDoPost(chamadas)).toMatchObject({ parametros: { finalidade: 'aluguel', uf: 'SP' } });
+  });
+
   it('mostra o detail do 422 do servidor', async () => {
     const { fetch } = api(() =>
       json({ detail: [{ loc: ['body', 'titulo'], msg: 'muito longo', type: 'x' }] }, 422),

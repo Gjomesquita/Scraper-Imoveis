@@ -87,6 +87,19 @@ describe('SchemaForm com o schema de imóveis', () => {
     expect(opcoes).toContain('SP');
   });
 
+  it('UF: digitar filtra e Enter escolhe a opção filtrada (D117)', () => {
+    const saida = montar();
+    const uf = entrada('UF');
+    fireEvent.click(uf);
+    fireEvent.change(uf, { target: { value: 'sp' } });
+    expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual(['SP']);
+
+    fireEvent.keyDown(uf, { key: 'Enter', code: 'Enter' });
+    expect(saida.valores.uf).toBe('SP');
+    expect(uf).toHaveValue('SP');
+    expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+  });
+
   it('widget de município: espera a UF e lista só as cidades dela', () => {
     const saida = montar();
     const cidade = entrada('Cidade');

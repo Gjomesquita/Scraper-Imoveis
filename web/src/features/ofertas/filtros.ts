@@ -16,7 +16,7 @@ export interface Filtros {
   uf: string | null;
   /** Distância máxima em km até a cidade de referência; oferta sem distância sai do filtro. */
   distanciaMaxKm: number | null;
-  /** Faixa do preço principal (venda ou aluguel), em centavos. */
+  /** Faixa do preço do filtro (`precoDoFiltro`), em centavos. */
   precoMinCent: number | null;
   precoMaxCent: number | null;
 }
@@ -33,6 +33,17 @@ export function precoPrincipal(oferta: Oferta): number | null {
   if (oferta.finalidade === 'aluguel') return oferta.preco_aluguel_cent;
   if (oferta.finalidade === 'venda') return oferta.preco_venda_cent;
   return oferta.preco_aluguel_cent ?? oferta.preco_venda_cent;
+}
+
+/**
+ * Preço que o filtro de preço compara (D117 item 2): na compra, o de venda; no aluguel, o total
+ * mensal (aluguel, condomínio e IPTU) quando houver, senão o aluguel. Sem finalidade, o que houver.
+ */
+export function precoDoFiltro(oferta: Oferta): number | null {
+  if (oferta.finalidade === 'venda') return oferta.preco_venda_cent;
+  const aluguel = oferta.total_mensal_cent ?? oferta.preco_aluguel_cent;
+  if (oferta.finalidade === 'aluguel') return aluguel;
+  return aluguel ?? oferta.preco_venda_cent;
 }
 
 export interface OfertaComDistancia {
@@ -62,7 +73,7 @@ export function filtrarOfertas(
       if (!proximidade || proximidade.km > filtros.distanciaMaxKm) return false;
     }
     if (filtros.precoMinCent !== null || filtros.precoMaxCent !== null) {
-      const preco = precoPrincipal(oferta);
+      const preco = precoDoFiltro(oferta);
       if (preco === null) return false;
       if (filtros.precoMinCent !== null && preco < filtros.precoMinCent) return false;
       if (filtros.precoMaxCent !== null && preco > filtros.precoMaxCent) return false;

@@ -195,6 +195,21 @@ export function validar(schema: SchemaVertical, valores: Valores): Record<string
 }
 
 /**
+ * Erros depois de uma mudança (D117 item 1): sai o erro do campo que passou a valer; nenhum
+ * erro novo entra (isso fica para o próximo envio, como nos campos do `useForm` do Mantine).
+ * Devolve o mesmo objeto quando nada muda.
+ */
+export function revalidarErros(
+  schema: SchemaVertical,
+  valores: Valores,
+  erros: Record<string, string>,
+): Record<string, string> {
+  const atuais = validar(schema, valores);
+  const mantidos = Object.fromEntries(Object.entries(erros).filter(([nome]) => nome in atuais));
+  return Object.keys(mantidos).length === Object.keys(erros).length ? erros : mantidos;
+}
+
+/**
  * Objeto de parâmetros para a API (D77): só os campos preenchidos e as opções que valem agora,
  * com dinheiro em centavos. O servidor continua validando (D116 item 3).
  */

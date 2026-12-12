@@ -97,6 +97,8 @@ function CampoSchema({ campo, valores, erro, municipios, mudar }: CampoProps) {
           value={atual}
           onChange={(s) => mudar(deTexto(s))}
           searchable
+          // Sem isto, digitar desmarca a opção ativa e o Enter não escolhe nada (D117 item 1).
+          selectFirstOptionOnChange
           clearable={!campo.obrigatorio}
           nothingFoundMessage="Nada encontrado"
         />
