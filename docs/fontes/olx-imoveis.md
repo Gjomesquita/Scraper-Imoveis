@@ -34,6 +34,7 @@ Registro por fonte previsto no plano de bootstrap (`docs/plano/05-estudo-portar-
 | 2026-12-03 | PoC-1 (aluguel, SP) | 4 | Todas HTTP 200, espaçadas de 7 a 11 s |
 | 2026-12-03 | PoC-3 (venda e aluguel, casas e apartamentos) | 5 | Todas HTTP 200; `/venda/terrenos/` devolveu a venda geral; `sao-paulo-e-regiao` redirecionado para o estado |
 | 2026-12-10 | Verificação ao vivo com o motor (`scraper-engine scrape`), autorizada pelo autor | 9 | Todas HTTP 200, sem bloqueio; espera entre requisições de 7,5 a 10,2 s; ver "Verificação de 2026-12-10" |
+| 2026-12-12 | Nível cidade na URL (script avulso, sem seguir redirecionamento), autorizada pelo autor (até 7) | 6 | 5 HTTP 200 e 1 HTTP 308, sem bloqueio; espera de 12 a 16 s; ver "Verificação de 2026-12-12" |
 
 Nenhuma outra requisição foi feita além das listadas. Toda nova rodada precisa de autorização expressa do autor e entra nesta tabela.
 
@@ -55,6 +56,25 @@ Feita com o motor (`curl_cffi` 0.17.0, `chrome110`, `robots_policy: ignore`), do
 **Calibração:** páginas de 785 KB a 1,03 MB (o `min_bytes` de 200 KB fica abaixo de 26% da menor); latência de 496 a 1.100 ms (o `slow_after_s` de 8 s fica 7 vezes acima); pelo menos 42 itens por página (o `min_items` de 20 se mantém).
 
 **Achado: 7 anúncios de lançamento injetados em toda página.** Os mesmos 7 `listId` (construtoras, com a propriedade `property_developer_name`) aparecem nas posições 6, 13, 20, 27, 34, 41 e 48 de todas as listagens, de qualquer categoria e UF. Eles trazem o `listingCategoryId` **da página** (1002 numa busca de aluguel), `real_estate_type` "Venda - apartamento padrão" e preço de venda ("A partir de R$ 289.880"). Pela D32 viram **aluguel de R$ 289.880 por mês**. São também a causa dos "repetidos entre páginas", e não a janela deslizante.
+
+## Verificação de 2026-12-12
+
+Script avulso (`curl_cffi`, `chrome110`, `allow_redirects=False`), do IP do autor, espera de 12 a 16 s. HTML bruto em `verticals/imoveis/tests/fixtures/raw/live-2026-12-12-cidade/` (fora do git). Plano: estudo feito sem requisição a partir das fixtures e de buscadores; a 7ª requisição (formato antigo com região) era condicional e não foi necessária.
+
+| # | Requisição | Resultado |
+| --- | --- | --- |
+| 1 | `/imoveis/venda/casas/estado-sp/guarulhos` (link do rodapé) | 200; canônico igual ao pedido; `filters.loc_municipality_id` 3518800 (código IBGE); `totalOfAds` 17.468; 50 de 50 itens de Guarulhos |
+| 2 | `/imoveis/venda/casas/estado-sp/sao-bento-do-sapucai` | 200; canônico igual; município 3548609; `totalOfAds` 105; 50 de 50 de São Bento do Sapucaí |
+| 3 | `/imoveis/terrenos/estado-sp/santo-antonio-do-pinhal?pe=400000` | 200; município 3548203; `filters.price.max` 400000; **`expansionLoc`** ("Expandimos a região da sua busca", `index` 37); 37 itens da cidade e depois 13 de cidades próximas; `totalOfAds` 107.925 (o conjunto expandido) |
+| 4 | `/imoveis/venda/casas/estado-mg/paraisopolis` | 200; município 3147303; **`expansionLoc`** com `index` 22; 22 itens da cidade e 28 de cidades próximas; `totalOfAds` 97.390 |
+| 5 | `/imoveis/terrenos/estado-mg/sapucai-mirim` | 200; município 3165404; `totalOfAds` 182; 50 de 50 de Sapucaí-Mirim |
+| 6 | `/imoveis/venda/casas/estado-sp/cidade-inexistente-xyz` | **308** para `/imoveis/venda/casas` (Brasil inteiro) |
+
+**Achados:**
+
+- O nível cidade é respeitado no formato `/{categoria}/estado-{uf}/{slug}`, com o slug = nome do município sem acento, em minúsculas e com hífen (o mesmo formato do rodapé desde 10/12). A OLX identifica a cidade pelo código IBGE (`loc_municipality_id`), presente em `filters`, `topazioQuery`, `locations` e no último breadcrumb.
+- Cidade com poucos anúncios: a OLX completa a página com cidades próximas e marca com `expansionLoc.index` a posição onde a expansão começa (os itens antes dele são da cidade). O `totalOfAds` passa a ser o do conjunto expandido.
+- Slug desconhecido: 308 para a categoria no Brasil inteiro (sem estado), diferente do 200 silencioso do formato antigo (R7 de 10/12).
 
 ## Pendências que só uma requisição real resolve
 
