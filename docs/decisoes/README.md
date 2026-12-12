@@ -118,3 +118,4 @@ As quatro que o plano de bootstrap exige antes do código, todas já decididas:
 | D115 | [Escopo e escolhas do front PWA mínimo (S9)](0115-front-pwa-minimo.md) | Decidido |
 | D116 | [Formato das dicas de interface (`x-ui`) no schema da vertical](0116-formato-x-ui.md) | Decidido |
 | D117 | [Ajustes e lacunas do front (S9)](0117-ajustes-do-front.md) | Decidido |
+| D119 | [Várias cidades, sem cidade de referência, terreno visível](0119-cidades-sem-referencia-e-terreno.md) | Decidido |
