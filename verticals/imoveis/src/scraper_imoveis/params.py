@@ -11,6 +11,34 @@ Na S5b (D79) a URL leva finalidade, tipo (apartamento e casa), UF e faixa de pre
 ``bairros``, ``quartos_min``, ``area_min_m2`` e ``vagas_min`` são filtros depois da extração
 (``postprocess.py``). Pedir ``comercial`` é erro de uso (D79, D92) e ``outro`` também (D85).
 ``terreno`` é aceito só com ``finalidade: venda`` (D92: terreno é sempre venda).
+
+Dicas de interface (D114 item 3)
+--------------------------------
+
+O ``model_json_schema()`` deste modelo é o que ``GET /verticais/imoveis/schema`` devolve (D112
+item 5), e o front gera o formulário a partir dele sem conhecer imóveis (D2). As dicas não mudam
+a validação: o servidor continua recusando com 422 o que este modelo recusa. Formato:
+
+- **rótulos:** o ``title`` padrão do JSON Schema, em português, no modelo e em cada propriedade;
+- **``x-ui``** (objeto opcional em cada propriedade), com as chaves, todas opcionais:
+
+  - ``opcoes``: lista de ``{"valor": ..., "rotulo": str}``, na ordem de exibição, com
+    ``"so_com": {propriedade: valor}`` opcional. É a lista que a interface oferece e prevalece
+    sobre o ``enum`` do schema (o schema pode descrever valores que a busca recusa, como
+    ``comercial``). Em propriedade ``array``, escolha múltipla; nas demais, escolha simples.
+    Opção com ``so_com`` só vale quando cada propriedade citada tem o valor dado;
+  - ``unidade``: só ``"centavos"`` por ora: o valor é inteiro em centavos; a interface mostra e
+    recebe reais e envia ``reais × 100``;
+  - ``widget``: só ``"municipio"`` por ora: escolha de um município do Brasil, filtrada pela UF
+    da propriedade nomeada em ``uf_campo``. Sem ``widget``, a interface escolhe pelo tipo do
+    schema e por ``opcoes``.
+
+Exemplo (propriedade ``tipos``)::
+
+    "x-ui": {"opcoes": [{"valor": "apartamento", "rotulo": "Apartamento"},
+                        {"valor": "casa", "rotulo": "Casa"},
+                        {"valor": "terreno", "rotulo": "Terreno",
+                         "so_com": {"finalidade": "venda"}}]}
 """
 
 from __future__ import annotations
@@ -22,10 +50,12 @@ from pydantic import (
     BaseModel,
     ConfigDict,
     Field,
+    JsonValue,
     StringConstraints,
     field_validator,
     model_validator,
 )
+from pydantic.json_schema import JsonDict
 
 #: Valores de ``finalidade``: os mesmos do item (D32). Na interface, ``venda`` pode ser "Compra".
 Finalidade = Literal["venda", "aluguel"]
@@ -53,22 +83,66 @@ Nome = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
 Centavos = Annotated[int, Field(ge=0, strict=True)]
 Contagem = Annotated[int, Field(ge=0, strict=True)]
 
+#: Rótulos na interface (D114 item 3). D77: ``venda`` aparece como "Compra".
+ROTULO_FINALIDADE: dict[str, str] = {"venda": "Compra", "aluguel": "Aluguel"}
+ROTULO_TIPO: dict[str, str] = {"apartamento": "Apartamento", "casa": "Casa", "terreno": "Terreno"}
+
+
+def _opcao(valor: str, rotulo: str, so_com: dict[str, str] | None = None) -> JsonValue:
+    opcao: JsonDict = {"valor": valor, "rotulo": rotulo}
+    if so_com:
+        opcao["so_com"] = dict(so_com)
+    return opcao
+
+
+def _ui(**dicas: JsonValue) -> JsonDict:
+    """``json_schema_extra`` de uma propriedade: as dicas em ``x-ui`` (formato no docstring)."""
+    return {"x-ui": dicas}
+
+
+#: Só os tipos aceitos (D79, D85, D92), com a finalidade obrigatória de cada um (D92).
+_OPCOES_TIPOS: list[JsonValue] = [
+    _opcao(
+        t,
+        ROTULO_TIPO[t],
+        {"finalidade": FINALIDADE_DO_TIPO[t]} if t in FINALIDADE_DO_TIPO else None,
+    )
+    for t in TIPOS_ACEITOS
+]
+_OPCOES_FINALIDADE: list[JsonValue] = [_opcao(f, r) for f, r in ROTULO_FINALIDADE.items()]
+_OPCOES_UF: list[JsonValue] = [_opcao(uf, uf) for uf in sorted(UFS)]
+_CENTAVOS = _ui(unidade="centavos")
+
 
 class ParamsImoveis(BaseModel):
     """Objeto de parâmetros de uma busca de imóveis (D77). Chaves desconhecidas são erro."""
 
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="forbid", title="Parâmetros da busca de imóveis")
 
-    finalidade: Finalidade
-    uf: str
-    tipos: list[TipoImovel] = Field(default_factory=list)
-    cidade: Nome | None = None
-    bairros: list[Nome] = Field(default_factory=list)
-    preco_min_cent: Centavos | None = None
-    preco_max_cent: Centavos | None = None
-    quartos_min: Contagem | None = None
-    area_min_m2: Annotated[float, Field(ge=0, strict=True, allow_inf_nan=False)] | None = None
-    vagas_min: Contagem | None = None
+    finalidade: Finalidade = Field(
+        title="Finalidade", json_schema_extra=_ui(opcoes=_OPCOES_FINALIDADE)
+    )
+    uf: str = Field(title="UF", json_schema_extra=_ui(opcoes=_OPCOES_UF))
+    tipos: list[TipoImovel] = Field(
+        default_factory=list,
+        title="Tipos de imóvel",
+        json_schema_extra=_ui(opcoes=_OPCOES_TIPOS),
+    )
+    cidade: Nome | None = Field(
+        default=None, title="Cidade", json_schema_extra=_ui(widget="municipio", uf_campo="uf")
+    )
+    bairros: list[Nome] = Field(default_factory=list, title="Bairros")
+    preco_min_cent: Centavos | None = Field(
+        default=None, title="Preço mínimo", json_schema_extra=_CENTAVOS
+    )
+    preco_max_cent: Centavos | None = Field(
+        default=None, title="Preço máximo", json_schema_extra=_CENTAVOS
+    )
+    quartos_min: Contagem | None = Field(default=None, title="Quartos (mínimo)")
+    area_min_m2: Annotated[float, Field(ge=0, strict=True, allow_inf_nan=False)] | None = Field(
+        default=None, title="Área mínima (m²)"
+    )
+    vagas_min: Contagem | None = Field(default=None, title="Vagas (mínimo)")
 
     @field_validator("uf", mode="before")
     @classmethod

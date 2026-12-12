@@ -121,7 +121,11 @@ class EventosVistos(BaseModel):
 
 
 class OfertaSaida(BaseModel):
-    """Uma linha da lista do monitoramento (``listar_presencas``)."""
+    """Uma linha da lista do monitoramento (``listar_presencas``).
+
+    Nomes das colunas da ``oferta`` (D52); ``tipo_imovel`` é o slug. Sem coordenadas: a
+    distância é calculada no front pela cidade e UF (D114 item 2, D115).
+    """
 
     anuncio_id: int
     fonte_slug: str
@@ -135,8 +139,14 @@ class OfertaSaida(BaseModel):
     iptu_cent: int | None
     total_mensal_cent: int | None
     total_completo: bool | None
+    uf: str | None
     cidade: str | None
     bairro: str | None
+    tipo_imovel: str | None
+    area_m2: float | None
+    quartos: int | None
+    banheiros: int | None
+    vagas: int | None
     primeira_vez: str
     ultima_vez: str
     favorito: bool

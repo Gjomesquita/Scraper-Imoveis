@@ -689,6 +689,39 @@ def test_ofertas_verificacoes_e_eventos_paginados(
     assert c.post("/monitoramentos/999/eventos/vistos").status_code == 404
 
 
+def test_lista_de_ofertas_traz_uf_tipo_e_atributos(
+    cliente: Cliente,
+    mon: int,
+    rodar: Callable[..., ResumoVerificacao],
+    item: Callable[..., dict[str, Any]],
+) -> None:
+    """D114 item 2: UF, tipo (slug, D52), área, quartos, banheiros e vagas da oferta corrente."""
+    sem_atributos = {k: None for k in ("tipo_imovel", "area_m2", "quartos", "banheiros", "vagas")}
+    rodar([item("1"), item("2", uf=None, atributos=sem_atributos)], minutos=0)
+    lista = {
+        o["codigo_na_fonte"]: o for o in cliente().get(f"/monitoramentos/{mon}/ofertas").json()
+    }
+    campos = ("uf", "cidade", "tipo_imovel", "area_m2", "quartos", "banheiros", "vagas")
+    assert {k: lista["1"][k] for k in campos} == {
+        "uf": "SP",
+        "cidade": "Santos",
+        "tipo_imovel": "apartamento",
+        "area_m2": 80.0,
+        "quartos": 2,
+        "banheiros": 1,
+        "vagas": 1,
+    }
+    assert {k: lista["2"][k] for k in campos} == {
+        "uf": None,
+        "cidade": "Santos",
+        "tipo_imovel": None,
+        "area_m2": None,
+        "quartos": None,
+        "banheiros": None,
+        "vagas": None,
+    }
+
+
 def test_lista_de_ofertas_esconde_excluidos(
     cliente: Cliente,
     conn: sqlite3.Connection,
