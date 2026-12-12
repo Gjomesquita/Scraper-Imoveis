@@ -23,3 +23,5 @@ A D114 (item 3) pôs as dicas de interface no modelo de parâmetros da vertical,
 
 - Uma vertical nova reaproveita o formulário do front só com essas chaves.
 - Complementa D2, D77, D92, D114 e D115.
+
+> **Nota (2026-12-12, D120):** o widget `municipio` em lista de objetos `{uf, nome}`, sem `uf_campo`, é a escolha múltipla de municípios de qualquer UF.

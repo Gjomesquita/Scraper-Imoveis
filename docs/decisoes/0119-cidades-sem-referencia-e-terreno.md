@@ -25,3 +25,5 @@ A OLX não filtra por cidade na URL usada hoje: cada busca cobre o estado inteir
 
 - Substitui a D115 item 6 (cor de distância) e a parte de distância da D114 item 2; ajusta a D50, a D77 (`cidade` → `cidades`) e a D116 (item 3 acima).
 - Monitoramentos já gravados com `cidade` deixam de validar; não há dados reais ainda (só bancos de teste).
+
+> **Nota (2026-12-12, D120):** os itens 2 e 3 foram substituídos pela D120 (cidades de qualquer UF, cada uma com a sua UF).

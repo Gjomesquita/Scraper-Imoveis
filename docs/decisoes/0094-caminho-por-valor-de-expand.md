@@ -14,3 +14,5 @@ O bloco `search` ganha um mapa opcional de caminhos por valor do parâmetro de `
 ## Consequências
 
 É genérico e declarado na spec (D2, D78). Complementa D78 e D92; a recusa de terreno com aluguel continua no modelo da vertical.
+
+> **Nota (2026-12-12, D120):** com `expand` em lista, no máximo um dos parâmetros pode ter caminho próprio.
