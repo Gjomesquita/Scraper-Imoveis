@@ -27,7 +27,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import sqlite3
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any, Protocol
@@ -39,9 +39,14 @@ from scraper_engine import HealthStore
 
 from scraper_platform.config import Config
 from scraper_platform.db import abrir, listar_migracoes, versao_atual
-from scraper_platform.executor import SemFonteAtivaError, executar_monitoramento_async
+from scraper_platform.executor import (
+    SemFonteAtivaError,
+    executar_busca_avulsa_async,
+    executar_monitoramento_async,
+)
 from scraper_platform.store import (
     Monitoramento,
+    ResultadoFonte,
     ResultadoRetencao,
     ResumoVerificacao,
     SqliteHealthStore,
@@ -74,6 +79,7 @@ JOB_RETENCAO = "retencao"
 _PREFIXO = "monitoramento:"
 
 Executar = Callable[..., Awaitable[ResumoVerificacao]]
+Buscar = Callable[..., Awaitable[list[ResultadoFonte]]]
 
 
 class MonitoramentoEmExecucaoError(RuntimeError):
@@ -174,6 +180,7 @@ class Agendador:
         store: HealthStore | None = None,
         agora: Callable[[], datetime] = agora_utc,
         executar: Executar = executar_monitoramento_async,
+        buscar: Buscar = executar_busca_avulsa_async,
         opcoes_execucao: Mapping[str, Any] | None = None,
     ) -> None:
         self.conn = conn
@@ -181,9 +188,12 @@ class Agendador:
         self.store: HealthStore = store if store is not None else SqliteHealthStore(conn)
         self.agora = agora
         self._executar = executar
+        self._buscar = buscar
         self._opcoes = dict(opcoes_execucao or {})
         self._assinaturas: dict[int, Assinatura] = {}
         self._em_execucao: set[int] = set()
+        #: Execuções manuais em segundo plano (referência para o laço não as coletar).
+        self._tarefas: set[asyncio.Task[ResumoVerificacao | None]] = set()
 
     # ------------------------------------------------------------ subida
 
@@ -303,6 +313,36 @@ class Agendador:
         item 4) e com ``MonitoramentoEmExecucaoError`` se ele já está rodando (D107 item 3).
         Outras exceções sobem para quem chamou.
         """
+        self._confere_manual(monitoramento_id)
+        return await self._roda(monitoramento_id, origem="manual")
+
+    def iniciar_manual(self, monitoramento_id: int) -> asyncio.Task[ResumoVerificacao | None]:
+        """Execução manual em segundo plano no mesmo laço (D111 item 3).
+
+        As recusas de ``executar_manual`` acontecem aqui, antes de devolver; a marca de "em
+        execução" é posta já, sem ``await`` no meio, e um segundo pedido logo em seguida é
+        recusado. Erros da execução ficam no log (a verificação já foi fechada como ``falha``,
+        D105 item 4). Precisa de um laço em execução.
+        """
+        self._confere_manual(monitoramento_id)
+        self._em_execucao.add(monitoramento_id)
+        tarefa = asyncio.get_running_loop().create_task(
+            self._manual_em_segundo_plano(monitoramento_id)
+        )
+        self._tarefas.add(tarefa)
+        tarefa.add_done_callback(self._tarefas.discard)
+        return tarefa
+
+    async def _manual_em_segundo_plano(self, monitoramento_id: int) -> ResumoVerificacao | None:
+        try:
+            return await self._roda(monitoramento_id, origem="manual", ja_marcado=True)
+        except SemFonteAtivaError as exc:
+            log.info("monitoramento %d sem fonte ativa: %s", monitoramento_id, exc)
+        except Exception:
+            log.exception("execução manual do monitoramento %d falhou", monitoramento_id)
+        return None
+
+    def _confere_manual(self, monitoramento_id: int) -> None:
         mon = obter_monitoramento(self.conn, monitoramento_id)
         if mon is not None and mon.estado == "arquivado":
             raise MonitoramentoArquivadoError(f"monitoramento {monitoramento_id} está arquivado")
@@ -310,14 +350,38 @@ class Agendador:
             raise MonitoramentoEmExecucaoError(
                 f"monitoramento {monitoramento_id} já está em execução"
             )
-        return await self._roda(monitoramento_id, origem="manual")
+
+    async def aguardar_manuais(self) -> None:
+        """Espera as execuções manuais em segundo plano terminarem."""
+        await asyncio.gather(*list(self._tarefas), return_exceptions=True)
+
+    async def encerrar_manuais(self) -> None:
+        """Cancela as execuções manuais em andamento (encerramento do processo, D110 item 5)."""
+        tarefas = list(self._tarefas)
+        for t in tarefas:
+            t.cancel()
+        await asyncio.gather(*tarefas, return_exceptions=True)
 
     def em_execucao(self, monitoramento_id: int) -> bool:
         return monitoramento_id in self._em_execucao
 
-    async def _roda(self, monitoramento_id: int, *, origem: str) -> ResumoVerificacao:
+    async def busca_avulsa(
+        self, vertical_slug: str, parametros: Mapping[str, Any], fontes: Sequence[str] = ()
+    ) -> list[ResultadoFonte]:
+        """Busca avulsa no laço do agendador, com o ``HealthStore`` compartilhado (D111 item 4).
+
+        Não grava ofertas nem verificação; as exceções sobem para quem chamou.
+        """
+        return await self._buscar(
+            self.conn, vertical_slug, parametros, fontes=fontes, store=self.store, **self._opcoes
+        )
+
+    async def _roda(
+        self, monitoramento_id: int, *, origem: str, ja_marcado: bool = False
+    ) -> ResumoVerificacao:
         # Checar e marcar sem `await` no meio: atômico dentro do laço (D107 item 1).
-        self._em_execucao.add(monitoramento_id)
+        if not ja_marcado:
+            self._em_execucao.add(monitoramento_id)
         try:
             return await self._executar(
                 self.conn,

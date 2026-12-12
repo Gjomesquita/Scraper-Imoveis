@@ -164,3 +164,18 @@ def fonte_id_por_slug(conn: sqlite3.Connection, slug: str) -> int:
     if linha is None:
         raise LookupError(f"fonte {slug!r} não está no catálogo")
     return int(linha[0])
+
+
+def listar_verticais(conn: sqlite3.Connection) -> list[dict[str, object]]:
+    """Verticais do catálogo com as fontes (slug, nome e ``ativa``), em ordem de slug."""
+    verticais: list[dict[str, object]] = []
+    for v in conn.execute("SELECT id, slug, nome FROM vertical ORDER BY slug"):
+        fontes = [
+            {"slug": f["slug"], "nome": f["nome"], "ativa": bool(f["ativa"])}
+            for f in conn.execute(
+                "SELECT slug, nome, ativa FROM fonte WHERE vertical_id = ? ORDER BY slug",
+                (v["id"],),
+            )
+        ]
+        verticais.append({"slug": v["slug"], "nome": v["nome"], "fontes": fontes})
+    return verticais

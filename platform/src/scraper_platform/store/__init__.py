@@ -7,6 +7,7 @@ from scraper_platform.store.catalogo import (
     VerticalCatalogo,
     definir_fonte_ativa,
     fonte_id_por_slug,
+    listar_verticais,
     sincronizar_catalogo,
 )
 from scraper_platform.store.consultas import (
@@ -16,6 +17,7 @@ from scraper_platform.store.consultas import (
     listar_eventos_para_notificar,
     listar_presencas,
     listar_sumidos,
+    listar_verificacoes,
     marcar_eventos_vistos,
     marcar_notificados,
 )
@@ -29,6 +31,7 @@ from scraper_platform.store.monitoramentos import (
     definir_fontes,
     excluir_monitoramento,
     fontes_do_monitoramento,
+    fontes_escolhidas,
     listar_monitoramentos,
     obter_monitoramento,
 )
@@ -74,6 +77,7 @@ __all__ = [
     "falhar_verificacao",
     "fonte_id_por_slug",
     "fontes_do_monitoramento",
+    "fontes_escolhidas",
     "historico_ofertas",
     "iniciar_verificacao",
     "listar_eventos",
@@ -81,6 +85,8 @@ __all__ = [
     "listar_monitoramentos",
     "listar_presencas",
     "listar_sumidos",
+    "listar_verificacoes",
+    "listar_verticais",
     "marcar_eventos_vistos",
     "marcar_exclusao",
     "marcar_favorito",

@@ -1,7 +1,11 @@
-"""Comando ``scraper-platform`` (D108 item 8): ``migrar``, ``sincronizar`` e ``agendador``.
+"""Comando ``scraper-platform``: ``migrar``, ``sincronizar``, ``agendador`` (D108 item 8),
+``servir`` e ``gerar-token`` (D112 item 11).
 
-``serve`` fica para a S8. O banco vem de ``IMOVEIS_DB_PATH`` (ou ``--db``); o agendador só
-sobe com ``IMOVEIS_SCHEDULER_ENABLED`` ligado (D107 item 1).
+O banco vem de ``IMOVEIS_DB_PATH`` (ou ``--db``); o agendador só sobe com
+``IMOVEIS_SCHEDULER_ENABLED`` ligado (D107 item 1), sozinho (``agendador``) ou dentro da API
+(``servir``, D111 item 1). ``servir`` sobe o Uvicorn com um worker em ``IMOVEIS_HOST`` e
+``IMOVEIS_PORT``, e recusa token ausente ou curto e banco não migrado; não sincroniza o
+catálogo.
 
 Códigos de saída: 0 sucesso (ou agendador desligado pela configuração), 1 erro, 2 uso inválido
 (``argparse``).
@@ -11,18 +15,22 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import dataclasses
 import logging
+import secrets
 import sys
 from collections.abc import Sequence
 from importlib.metadata import entry_points
 from pathlib import Path
 from typing import TextIO
 
+import uvicorn
 from scraper_engine import GRUPO_VERTICAIS
 
 from scraper_platform.agendador import confere_banco_migrado, rodar_agendador
+from scraper_platform.api import create_app
 from scraper_platform.catalogo_motor import sincronizar_catalogo_da_vertical
-from scraper_platform.config import Config, ConfigError
+from scraper_platform.config import Config, ConfigError, confere_token
 from scraper_platform.db import abrir, migrar
 from scraper_platform.tempo import agora_utc
 
@@ -44,6 +52,8 @@ def _parser() -> argparse.ArgumentParser:
     s = sub.add_parser("sincronizar", help="sincroniza o catálogo a partir das specs")
     s.add_argument("verticais", nargs="*", help="nomes das verticais (padrão: todas as instaladas)")
     sub.add_parser("agendador", help="sobe o processo agendador (um por banco)")
+    sub.add_parser("servir", help="sobe a API (e o agendador, se ligado) com um worker")
+    sub.add_parser("gerar-token", help="imprime um token novo para IMOVEIS_API_TOKEN")
     return p
 
 
@@ -103,6 +113,31 @@ def _agendador(config: Config) -> int:
     return 0
 
 
+def _servir(config: Config) -> int:
+    try:
+        confere_token(config.api_token)
+    except ConfigError as exc:
+        _diz(f"configuração inválida: {exc}", file=sys.stderr)
+        return 1
+    if not config.db_path.exists():
+        _diz(f"banco {config.db_path} não existe: rode `scraper-platform migrar`", file=sys.stderr)
+        return 1
+    conn = abrir(config.db_path)
+    try:
+        confere_banco_migrado(conn)  # D112 item 11: recusa antes de abrir a porta
+    finally:
+        conn.close()
+    app = create_app(config)
+    # Um worker e sem reload: um só processo com o agendador por banco (D107, D111 item 1).
+    uvicorn.run(app, host=config.host, port=config.port, workers=1, log_level="info")
+    return 0
+
+
+def _gerar_token() -> int:
+    _diz(secrets.token_urlsafe(32))  # D112 item 11
+    return 0
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     args = _parser().parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
@@ -112,12 +147,16 @@ def main(argv: Sequence[str] | None = None) -> int:
         _diz(f"configuração inválida: {exc}", file=sys.stderr)
         return 1
     if args.db is not None:
-        config = Config(db_path=args.db, scheduler_enabled=config.scheduler_enabled)
+        config = dataclasses.replace(config, db_path=args.db)
     try:
         if args.comando == "migrar":
             return _migrar(config.db_path)
         if args.comando == "sincronizar":
             return _sincronizar(config.db_path, args.verticais)
+        if args.comando == "servir":
+            return _servir(config)
+        if args.comando == "gerar-token":
+            return _gerar_token()
         return _agendador(config)
     except Exception as exc:  # erro de uso do banco/catálogo: mensagem curta, código 1
         _diz(f"erro: {type(exc).__name__}: {exc}", file=sys.stderr)

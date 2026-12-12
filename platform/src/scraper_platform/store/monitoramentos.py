@@ -215,14 +215,21 @@ def obter_monitoramento(conn: sqlite3.Connection, monitoramento_id: int) -> Moni
 
 
 def listar_monitoramentos(
-    conn: sqlite3.Connection, *, estado: str | None = None
+    conn: sqlite3.Connection,
+    *,
+    estado: str | None = None,
+    limite: int | None = None,
+    deslocamento: int = 0,
 ) -> list[Monitoramento]:
+    """Monitoramentos em ordem de ``id``; ``limite`` e ``deslocamento`` paginam (D112 item 6)."""
     consulta = f"SELECT {_COLUNAS} FROM monitoramento m JOIN vertical v ON v.id = m.vertical_id"  # noqa: S608
-    args: tuple[Any, ...] = ()
+    args: list[Any] = []
     if estado is not None:
         consulta += " WHERE m.estado = ?"
-        args = (estado,)
-    return [_de_linha(r) for r in conn.execute(consulta + " ORDER BY m.id", args)]
+        args.append(estado)
+    consulta += " ORDER BY m.id LIMIT ? OFFSET ?"
+    args += [-1 if limite is None else limite, deslocamento]
+    return [_de_linha(r) for r in conn.execute(consulta, args)]
 
 
 _SEM_VALOR: Any = object()
@@ -296,6 +303,22 @@ def fontes_do_monitoramento(conn: sqlite3.Connection, monitoramento_id: int) -> 
         for r in conn.execute(
             "SELECT f.slug FROM fonte f JOIN monitoramento m ON m.vertical_id = f.vertical_id"
             " WHERE m.id = ? AND f.ativa = 1 ORDER BY f.slug",
+            (monitoramento_id,),
+        )
+    ]
+
+
+def fontes_escolhidas(conn: sqlite3.Connection, monitoramento_id: int) -> list[str]:
+    """Slugs das linhas de ``monitoramento_fonte``; vazio = todas as fontes da vertical (I10).
+
+    Diferente de ``fontes_do_monitoramento``, não expande o "todas" nem filtra as inativas:
+    é o que a pessoa escolheu.
+    """
+    return [
+        r["slug"]
+        for r in conn.execute(
+            "SELECT f.slug FROM monitoramento_fonte mf JOIN fonte f ON f.id = mf.fonte_id"
+            " WHERE mf.monitoramento_id = ? ORDER BY f.slug",
             (monitoramento_id,),
         )
     ]
