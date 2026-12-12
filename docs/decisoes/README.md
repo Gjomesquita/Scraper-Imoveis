@@ -117,3 +117,4 @@ As quatro que o plano de bootstrap exige antes do código, todas já decididas:
 | D114 | [Ajustes do servidor para o front (S9)](0114-ajustes-do-servidor-para-o-front.md) | Decidido |
 | D115 | [Escopo e escolhas do front PWA mínimo (S9)](0115-front-pwa-minimo.md) | Decidido |
 | D116 | [Formato das dicas de interface (`x-ui`) no schema da vertical](0116-formato-x-ui.md) | Decidido |
+| D117 | [Ajustes e lacunas do front (S9)](0117-ajustes-do-front.md) | Decidido |
