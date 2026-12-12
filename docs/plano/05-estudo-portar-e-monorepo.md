@@ -328,6 +328,8 @@ verticals -/-> platform
 
 > **Nota (2026-12-11):** na S7 o comando `scraper-platform` tem `migrar`, `sincronizar` e `agendador` (D108 item 8; detalhes na D110); `serve` fica para a S8. `gen-vapid`, `gen-token` e `run-watch` não foram decididos.
 
+> **Nota (2026-12-12):** na S8 entram `servir` (no lugar de `serve`) e `gerar-token` (D112 item 11); o agendador roda dentro do `servir` quando `IMOVEIS_SCHEDULER_ENABLED=true`, ou sozinho pelo comando `agendador` (D111). Não há `pydantic-settings` nem leitura de `.env` (D110, D112 item 1). `parametros_json` é um objeto (D77), não uma lista de blocos.
+
 - **`scrape`** (engine; M12): `scrape --spec <arquivo.yaml> --params <arquivo.json|-> [--max-pages N] [--debug-html DIR]`. JSONL em stdout, logs JSON e estatísticas em stderr, código de saída 0 (ok), 1 (falha total), 2 (parcial) conforme a análise inicial [V: seção "Design proposto" item 7].
 - **`scraper-platform`** (plataforma): `serve` (uvicorn com **um** worker), `migrate`, `gen-vapid`, `gen-token`, `run-watch <id>` (uma execução única de um monitoramento, no lugar do `main.py` antigo).
 - **Configuração:** `pydantic-settings` lê variáveis de ambiente e `.env`. Prefixo sugerido `IMOVEIS_`.
