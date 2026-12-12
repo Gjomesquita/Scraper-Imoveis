@@ -297,6 +297,21 @@ def test_cors_so_para_as_origens_configuradas(cliente: Cliente) -> None:
     assert sem.headers["access-control-allow-origin"] == ORIGEM
 
 
+@pytest.mark.parametrize("metodo", ["GET", "POST", "PUT", "PATCH", "DELETE"])
+def test_cors_libera_todos_os_metodos_da_api(cliente: Cliente, metodo: str) -> None:
+    """D114 item 1: favorito e exclusão usam PUT; o preflight de cada método passa."""
+    r = cliente().options(
+        "/monitoramentos/1/ofertas/1/favorito",
+        headers={
+            "Origin": ORIGEM,
+            "Access-Control-Request-Method": metodo,
+            "Access-Control-Request-Headers": "authorization,content-type",
+        },
+    )
+    assert r.status_code == 200
+    assert metodo in r.headers["access-control-allow-methods"]
+
+
 def test_create_app_recusa_token_curto(caminho_banco: Path) -> None:
     with pytest.raises(ConfigError, match="mínimo"):
         create_app(Config(db_path=caminho_banco, api_token="curto"))  # noqa: S106
