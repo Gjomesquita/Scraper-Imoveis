@@ -124,6 +124,18 @@ describe('SchemaForm com o schema de imóveis', () => {
     expect(paraParametros(SCHEMA_IMOVEIS, saida.valores)).toMatchObject({ uf: 'SP', cidade: 'Campinas' });
   });
 
+  it('widget de município: digitar filtra e Enter escolhe a cidade filtrada (D117)', () => {
+    const saida = montar({ uf: 'SP' });
+    const cidade = entrada('Cidade');
+    fireEvent.click(cidade);
+    fireEvent.change(cidade, { target: { value: 'camp' } });
+    expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual(['Campinas']);
+
+    fireEvent.keyDown(cidade, { key: 'Enter', code: 'Enter' });
+    expect(saida.valores.cidade).toBe('Campinas');
+    expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+  });
+
   it('dinheiro: a tela recebe reais e a API recebe centavos', () => {
     const saida = montar({ finalidade: 'aluguel', uf: 'SP' });
     const campo = entrada('Preço máximo');

@@ -146,6 +146,7 @@ export function OfertasPage({ monitoramento, aoVoltar }: Props) {
           />
           <NumberInput
             label="Preço mín."
+            description="No aluguel, compara o total mensal"
             prefix="R$ "
             decimalSeparator=","
             thousandSeparator="."
@@ -157,6 +158,7 @@ export function OfertasPage({ monitoramento, aoVoltar }: Props) {
           />
           <NumberInput
             label="Preço máx."
+            description="No aluguel, compara o total mensal"
             prefix="R$ "
             decimalSeparator=","
             thousandSeparator="."

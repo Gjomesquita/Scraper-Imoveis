@@ -74,6 +74,8 @@ export function SeletorMunicipio({
       value={valor ? chave(valor.nome, valor.uf) : null}
       onChange={escolher}
       searchable
+      // D117: Enter escolhe a primeira cidade filtrada, como no campo de UF.
+      selectFirstOptionOnChange
       clearable
       limit={40}
       nothingFoundMessage="Nenhuma cidade"

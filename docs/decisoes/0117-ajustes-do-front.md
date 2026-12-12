@@ -25,3 +25,5 @@ A implementação de D115 e D116 e um teste no navegador encontraram defeitos e 
 ## Consequências
 
 - Complementa D2, D20, D115 e D116.
+
+> **Nota (2026-12-12):** o item 1 foi estendido aos seletores de cidade ("Cidade" e "Cidade de referência"): Enter escolhe a primeira cidade filtrada. O filtro de preço da lista ganhou a ajuda "No aluguel, compara o total mensal" (item 2).
