@@ -74,3 +74,11 @@ export const marcarExclusao = (
   c.pedir<void>('PUT', `/monitoramentos/${id}/ofertas/${anuncioId}/exclusao`, {
     corpo: excluido ? { excluido, motivo } : { excluido },
   });
+
+export type BuscaEntrada = Esquemas['BuscaEntrada'];
+export type BuscaSaida = Esquemas['BuscaSaida'];
+export type BuscaFonte = Esquemas['BuscaFonte'];
+
+/** Busca síncrona, sem gravar nada; 422, 409 e 503 como nas outras rotas (D111 item 4, D118). */
+export const buscar = (c: ClienteApi, entrada: BuscaEntrada) =>
+  c.pedir<BuscaSaida>('POST', '/busca', { corpo: entrada });
