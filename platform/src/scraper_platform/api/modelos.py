@@ -195,7 +195,7 @@ class EventoSaida(BaseModel):
     """Um evento do monitoramento (dicionário 4.8); ``dados`` é o ``dados_json`` já lido."""
 
     id: int
-    tipo: str
+    tipo: Literal["novo", "queda_preco", "reaparecido"]
     dados: dict[str, Any] | None
     criado_em: str
     vista_em: str | None

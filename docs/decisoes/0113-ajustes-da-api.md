@@ -28,3 +28,13 @@ A implementação de D111 e D112 encontrou casos que os docs não cobriam.
 ## Consequências
 
 - Complementa D98, D110, D111 e D112.
+
+> **Nota (2026-12-12): contrato das rotas do item 4 e escolhas aprovadas.** Todas exigem token e respondem 404 se o monitoramento não existe ou se o anúncio nunca apareceu nele.
+>
+> - `PUT /monitoramentos/{id}/ofertas/{anuncio_id}/favorito`, corpo `{favorito: bool}`: 204, 404, 422.
+> - `PUT /monitoramentos/{id}/ofertas/{anuncio_id}/exclusao`, corpo `{excluido: bool, motivo?: "encerrado" | "descartado"}`: 204, 404, 422 (excluir sem motivo ou motivo inválido).
+> - `GET /monitoramentos/{id}/ofertas/{anuncio_id}/historico` (`limite`, `deslocamento`): do mais antigo ao corrente.
+> - `GET /monitoramentos/{id}/sumidos` (`n` opcional, padrão `opcoes.sumico_apos`; `limite`, `deslocamento`).
+> - `GET /monitoramentos/{id}/eventos` (`so_nao_vistos`, `limite`, `deslocamento`): do mais novo ao mais antigo; `tipo` é `novo`, `queda_preco` ou `reaparecido`.
+>
+> Escolhas: marcas como dois `PUT` sem corpo na resposta (o front relê a lista); paginação de sumidos, eventos e histórico feita na rota (as funções do store não paginam; basta para o volume pessoal); histórico restrito a anúncios do monitoramento; `definir_fontes` mantido no store sem uso pela API.
