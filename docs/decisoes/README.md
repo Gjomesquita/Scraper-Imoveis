@@ -37,6 +37,7 @@ As quatro que o plano de bootstrap exige antes do código, todas já decididas:
 - Interface: PWA mantida (D22); PWA apenas ou app nativo segue em aberto.
 - Rodada autorizada de requisições à OLX (terrenos, comércio, cidade, latência).
 - Repetir a verificação de conectividade no servidor final (D10).
+- Banco: tirar as colunas `monitoramento.referencia_cidade` e `referencia_uf`, sem uso desde a D119 (migração nova; a `0001_inicial.sql` não se edita, D103).
 
 ## Decisões a partir da D42
 
