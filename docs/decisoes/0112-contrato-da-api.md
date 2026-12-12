@@ -26,3 +26,5 @@ O `05` (fatia 8, issues 26 a 28) pede `create_app(settings)`, token, CORS, OpenA
 
 - Substitui o nome `serve` da D108 item 8 por `servir`.
 - Complementa D11, D29, D104, D108, D110 e D111.
+
+> **Nota (2026-12-12):** a parte de `/docs` do item 3 foi substituída pela D113 item 1 (sem `/docs` e `/redoc`).

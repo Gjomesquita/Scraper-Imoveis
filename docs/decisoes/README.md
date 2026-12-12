@@ -113,3 +113,4 @@ As quatro que o plano de bootstrap exige antes do código, todas já decididas:
 | D110 | [Lacunas da implementação da S7](0110-lacunas-da-s7.md) | Decidido |
 | D111 | [Processo da API, execução manual e busca avulsa (S8)](0111-processo-da-api.md) | Decidido |
 | D112 | [Contrato da API HTTP (S8)](0112-contrato-da-api.md) | Decidido |
+| D113 | [Ajustes e lacunas da API (S8)](0113-ajustes-da-api.md) | Decidido |
