@@ -80,6 +80,10 @@ class MonitoramentoEmExecucaoError(RuntimeError):
     """O monitoramento já está rodando neste processo (D107 item 3)."""
 
 
+class MonitoramentoArquivadoError(RuntimeError):
+    """Execução manual de monitoramento arquivado é recusada (D110 item 4)."""
+
+
 class Escalonador(Protocol):
     """O pedaço do ``AsyncIOScheduler`` que o agendador usa (os testes passam um falso)."""
 
@@ -295,9 +299,13 @@ class Agendador:
     async def executar_manual(self, monitoramento_id: int) -> ResumoVerificacao:
         """Execução pedida pela pessoa (``origem='manual'``); vale também para pausado.
 
-        Recusa com ``MonitoramentoEmExecucaoError`` se o mesmo monitoramento já está rodando
-        (D107 item 3). Outras exceções sobem para quem chamou.
+        Recusa com ``MonitoramentoArquivadoError`` se o monitoramento está arquivado (D110
+        item 4) e com ``MonitoramentoEmExecucaoError`` se ele já está rodando (D107 item 3).
+        Outras exceções sobem para quem chamou.
         """
+        mon = obter_monitoramento(self.conn, monitoramento_id)
+        if mon is not None and mon.estado == "arquivado":
+            raise MonitoramentoArquivadoError(f"monitoramento {monitoramento_id} está arquivado")
         if monitoramento_id in self._em_execucao:
             raise MonitoramentoEmExecucaoError(
                 f"monitoramento {monitoramento_id} já está em execução"

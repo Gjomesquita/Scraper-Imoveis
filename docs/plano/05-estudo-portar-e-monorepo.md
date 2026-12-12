@@ -326,6 +326,8 @@ verticals -/-> platform
 
 ### 2.6 Scripts de CLI, configuração e `.env`
 
+> **Nota (2026-12-11):** na S7 o comando `scraper-platform` tem `migrar`, `sincronizar` e `agendador` (D108 item 8; detalhes na D110); `serve` fica para a S8. `gen-vapid`, `gen-token` e `run-watch` não foram decididos.
+
 - **`scrape`** (engine; M12): `scrape --spec <arquivo.yaml> --params <arquivo.json|-> [--max-pages N] [--debug-html DIR]`. JSONL em stdout, logs JSON e estatísticas em stderr, código de saída 0 (ok), 1 (falha total), 2 (parcial) conforme a análise inicial [V: seção "Design proposto" item 7].
 - **`scraper-platform`** (plataforma): `serve` (uvicorn com **um** worker), `migrate`, `gen-vapid`, `gen-token`, `run-watch <id>` (uma execução única de um monitoramento, no lugar do `main.py` antigo).
 - **Configuração:** `pydantic-settings` lê variáveis de ambiente e `.env`. Prefixo sugerido `IMOVEIS_`.

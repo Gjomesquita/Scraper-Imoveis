@@ -110,3 +110,4 @@ As quatro que o plano de bootstrap exige antes do código, todas já decididas:
 | D107 | [Um processo agendador e um laço de eventos](0107-um-processo-agendador.md) | Decidido |
 | D108 | [Semântica do agendamento, retenção e comando da plataforma (S7)](0108-agendamento.md) | Decidido |
 | D109 | [`conclui_requisicao` no `HealthStore`](0109-conclui-requisicao.md) | Decidido |
+| D110 | [Lacunas da implementação da S7](0110-lacunas-da-s7.md) | Decidido |

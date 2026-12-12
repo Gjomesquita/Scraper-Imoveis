@@ -23,6 +23,7 @@ from scraper_platform.agendador import (
     Agendador,
     Assinatura,
     BancoNaoMigradoError,
+    MonitoramentoArquivadoError,
     MonitoramentoEmExecucaoError,
     confere_banco_migrado,
     criar_escalonador,
@@ -325,6 +326,16 @@ async def test_execucao_manual_de_pausado_e_permitida(
     atualizar_monitoramento(conn, mon, estado="pausado", agora=em(0))
     await ag.executar_manual(mon)
     assert [c["origem"] for c in executar.chamadas] == ["manual"]
+
+
+async def test_execucao_manual_de_arquivado_e_recusada(
+    conn: sqlite3.Connection, novo_livros: NovoLivros, ag: Agendador, executar: ExecutarFalso
+) -> None:
+    mon = novo_livros()
+    atualizar_monitoramento(conn, mon, estado="arquivado", agora=em(0))
+    with pytest.raises(MonitoramentoArquivadoError):
+        await ag.executar_manual(mon)
+    assert executar.chamadas == []
 
 
 async def test_erro_no_disparo_nao_derruba_o_agendador_e_solta_a_trava(
