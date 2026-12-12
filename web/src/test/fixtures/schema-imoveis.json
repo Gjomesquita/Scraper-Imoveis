@@ -1,4 +1,27 @@
 {
+  "$defs": {
+    "Cidade": {
+      "additionalProperties": false,
+      "description": "Um município da busca com a sua UF (D120 item 1). Chaves desconhecidas são erro.",
+      "properties": {
+        "uf": {
+          "title": "UF",
+          "type": "string"
+        },
+        "nome": {
+          "minLength": 1,
+          "title": "Município",
+          "type": "string"
+        }
+      },
+      "required": [
+        "uf",
+        "nome"
+      ],
+      "title": "Cidade",
+      "type": "object"
+    }
+  },
   "additionalProperties": false,
   "description": "Objeto de parâmetros de uma busca de imóveis (D77). Chaves desconhecidas são erro.",
   "properties": {
@@ -18,122 +41,6 @@
           {
             "rotulo": "Aluguel",
             "valor": "aluguel"
-          }
-        ]
-      }
-    },
-    "uf": {
-      "title": "UF",
-      "type": "string",
-      "x-ui": {
-        "opcoes": [
-          {
-            "rotulo": "AC",
-            "valor": "AC"
-          },
-          {
-            "rotulo": "AL",
-            "valor": "AL"
-          },
-          {
-            "rotulo": "AM",
-            "valor": "AM"
-          },
-          {
-            "rotulo": "AP",
-            "valor": "AP"
-          },
-          {
-            "rotulo": "BA",
-            "valor": "BA"
-          },
-          {
-            "rotulo": "CE",
-            "valor": "CE"
-          },
-          {
-            "rotulo": "DF",
-            "valor": "DF"
-          },
-          {
-            "rotulo": "ES",
-            "valor": "ES"
-          },
-          {
-            "rotulo": "GO",
-            "valor": "GO"
-          },
-          {
-            "rotulo": "MA",
-            "valor": "MA"
-          },
-          {
-            "rotulo": "MG",
-            "valor": "MG"
-          },
-          {
-            "rotulo": "MS",
-            "valor": "MS"
-          },
-          {
-            "rotulo": "MT",
-            "valor": "MT"
-          },
-          {
-            "rotulo": "PA",
-            "valor": "PA"
-          },
-          {
-            "rotulo": "PB",
-            "valor": "PB"
-          },
-          {
-            "rotulo": "PE",
-            "valor": "PE"
-          },
-          {
-            "rotulo": "PI",
-            "valor": "PI"
-          },
-          {
-            "rotulo": "PR",
-            "valor": "PR"
-          },
-          {
-            "rotulo": "RJ",
-            "valor": "RJ"
-          },
-          {
-            "rotulo": "RN",
-            "valor": "RN"
-          },
-          {
-            "rotulo": "RO",
-            "valor": "RO"
-          },
-          {
-            "rotulo": "RR",
-            "valor": "RR"
-          },
-          {
-            "rotulo": "RS",
-            "valor": "RS"
-          },
-          {
-            "rotulo": "SC",
-            "valor": "SC"
-          },
-          {
-            "rotulo": "SE",
-            "valor": "SE"
-          },
-          {
-            "rotulo": "SP",
-            "valor": "SP"
-          },
-          {
-            "rotulo": "TO",
-            "valor": "TO"
           }
         ]
       }
@@ -173,13 +80,12 @@
     },
     "cidades": {
       "items": {
-        "minLength": 1,
-        "type": "string"
+        "$ref": "#/$defs/Cidade"
       },
+      "minItems": 1,
       "title": "Cidades",
       "type": "array",
       "x-ui": {
-        "uf_campo": "uf",
         "widget": "municipio"
       }
     },
@@ -265,7 +171,7 @@
   },
   "required": [
     "finalidade",
-    "uf"
+    "cidades"
   ],
   "title": "Parâmetros da busca de imóveis",
   "type": "object"

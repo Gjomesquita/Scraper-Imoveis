@@ -13,7 +13,14 @@ import {
 } from '@mantine/core';
 
 import type { LinhaMunicipio } from '../geo/useMunicipios';
-import { aplicarMudanca, camposDoSchema, opcoesDoCampo, type Campo, type Valores } from './campos';
+import {
+  aplicarMudanca,
+  camposDoSchema,
+  comoMunicipios,
+  opcoesDoCampo,
+  type Campo,
+  type Valores,
+} from './campos';
 import type { SchemaVertical, ValorOpcao } from './tipos';
 import { SeletorMunicipio, SeletorMunicipios } from './widgets/SeletorMunicipio';
 
@@ -135,30 +142,32 @@ function CampoSchema({ campo, valores, erro, municipios, mudar }: CampoProps) {
       );
     }
 
-    case 'municipio':
-    case 'municipios': {
+    case 'municipios':
+      // D120 item 6: municípios de qualquer UF; a UF é um auxiliar do próprio widget.
+      return (
+        <SeletorMunicipios
+          rotulo={campo.rotulo}
+          descricao={campo.base.description}
+          erro={erro}
+          obrigatorio={campo.obrigatorio}
+          municipios={municipios}
+          valor={comoMunicipios(valor)}
+          onChange={mudar}
+        />
+      );
+
+    case 'municipio': {
+      // D116: um município da UF de `uf_campo`.
       const ufCampo = campo.dicas.uf_campo;
       const daUf = ufCampo ? valores[ufCampo] : null;
-      const props = {
-        rotulo: campo.rotulo,
-        descricao: campo.base.description,
-        erro,
-        obrigatorio: campo.obrigatorio,
-        municipios,
-        uf: typeof daUf === 'string' && daUf ? daUf : null,
-      };
-      if (campo.tipo === 'municipios') {
-        return (
-          <SeletorMunicipios
-            {...props}
-            valor={Array.isArray(valor) ? valor.map(String) : []}
-            onChange={mudar}
-          />
-        );
-      }
       return (
         <SeletorMunicipio
-          {...props}
+          rotulo={campo.rotulo}
+          descricao={campo.base.description}
+          erro={erro}
+          obrigatorio={campo.obrigatorio}
+          municipios={municipios}
+          uf={typeof daUf === 'string' && daUf ? daUf : null}
           valor={typeof valor === 'string' && valor ? valor : null}
           onChange={mudar}
         />

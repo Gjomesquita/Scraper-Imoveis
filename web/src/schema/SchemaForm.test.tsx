@@ -14,7 +14,31 @@ const MUNICIPIOS: LinhaMunicipio[] = [
   ['Campinas', 'SP', -22.9056, -47.0608],
   ['Santos', 'SP', -23.9608, -46.3336],
   ['Belo Horizonte', 'MG', -19.9167, -43.9345],
+  ['Extrema', 'MG', -22.854, -46.3178],
+  ['Bom Jesus', 'PI', -9.0744, -44.3586],
+  ['Bom Jesus', 'RS', -28.6697, -50.4295],
 ];
+
+/** Textos das opções abertas pelo campo (a lista que ele controla, `aria-controls`). */
+function opcoesDe(campo: HTMLElement): (string | null)[] {
+  const id = campo.getAttribute('aria-controls');
+  const lista = id ? document.getElementById(id) : null;
+  if (!lista) return [];
+  return within(lista)
+    .queryAllByRole('option')
+    .map((o) => o.textContent);
+}
+
+/** Abre o campo e clica na opção dada, dentro da lista dele. */
+function escolher(rotulo: string, opcao: string) {
+  const campo = entrada(rotulo);
+  fireEvent.click(campo);
+  const id = campo.getAttribute('aria-controls');
+  const lista = id ? document.getElementById(id) : null;
+  if (!lista) throw new Error(`a lista de "${rotulo}" não abriu`);
+  fireEvent.click(within(lista).getByRole('option', { name: opcao }));
+  fireEvent.blur(campo);
+}
 
 /** Guarda os valores como o MonitoramentoForm faz e expõe o último para o teste. */
 function montar(iniciais: Valores = {}) {
@@ -106,84 +130,136 @@ describe('SchemaForm com o schema de imóveis', () => {
     expect(saida.valores).toMatchObject({ finalidade: 'venda', tipos: ['terreno'] });
   });
 
-  it('UF pela sigla, numa lista com as 27', () => {
+  it('UF auxiliar das cidades pela sigla, numa lista com as 27 (D120 item 6)', () => {
     montar();
-    fireEvent.click(entrada('UF'));
-    const opcoes = screen.getAllByRole('option').map((o) => o.textContent);
+    const uf = entrada('UF');
+    fireEvent.click(uf);
+    const opcoes = opcoesDe(uf);
     expect(opcoes).toHaveLength(27);
     expect(opcoes).toContain('SP');
   });
 
-  it('UF: digitar filtra e Enter escolhe a opção filtrada (D117)', () => {
+  it('UF auxiliar: digitar filtra e Enter escolhe a opção filtrada, sem ir nos parâmetros (D117)', () => {
     const saida = montar();
     const uf = entrada('UF');
     fireEvent.click(uf);
     fireEvent.change(uf, { target: { value: 'sp' } });
-    expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual(['SP']);
+    expect(opcoesDe(uf)).toEqual(['SP']);
 
     fireEvent.keyDown(uf, { key: 'Enter', code: 'Enter' });
-    expect(saida.valores.uf).toBe('SP');
     expect(uf).toHaveValue('SP');
     expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+    expect(entrada('Cidades')).toBeEnabled();
+    expect(saida.valores).not.toHaveProperty('uf');
+    expect(paraParametros(SCHEMA_IMOVEIS, saida.valores)).not.toHaveProperty('uf');
   });
 
-  it('cidades: espera a UF, lista só as cidades dela e aceita várias (D119 item 3)', () => {
-    const saida = montar();
+  it('cidades: espera a UF e lista só as cidades dela', () => {
+    montar();
     const cidades = entrada('Cidades');
     expect(cidades).toBeDisabled();
     expect(cidades).toHaveAttribute('placeholder', 'Escolha a UF primeiro');
 
-    fireEvent.click(entrada('UF'));
-    fireEvent.click(screen.getByRole('option', { name: 'SP' }));
-    expect(saida.valores.uf).toBe('SP');
-
+    escolher('UF', 'SP');
     const habilitada = entrada('Cidades');
     expect(habilitada).toBeEnabled();
     fireEvent.click(habilitada);
-    const lista = screen.getByRole('listbox');
-    const nomes = within(lista)
-      .getAllByRole('option')
-      .map((o) => o.textContent);
-    expect(nomes).toEqual(['São Paulo', 'Campinas', 'Santos']);
+    expect(opcoesDe(habilitada)).toEqual(['São Paulo', 'Campinas', 'Santos']);
+  });
 
-    fireEvent.click(within(lista).getByRole('option', { name: 'Campinas' }));
-    fireEvent.click(screen.getByRole('option', { name: 'Santos' }));
-    expect(saida.valores.cidades).toEqual(['Campinas', 'Santos']);
-    expect(paraParametros(SCHEMA_IMOVEIS, saida.valores)).toMatchObject({
-      uf: 'SP',
-      cidades: ['Campinas', 'Santos'],
+  it('cidades de duas UFs: trocar a UF auxiliar não apaga as escolhidas, que aparecem com a UF', () => {
+    const saida = montar({ finalidade: 'venda' });
+    escolher('UF', 'SP');
+    escolher('Cidades', 'Campinas');
+    expect(saida.valores.cidades).toEqual([{ uf: 'SP', nome: 'Campinas' }]);
+
+    escolher('UF', 'MG');
+    expect(saida.valores.cidades).toEqual([{ uf: 'SP', nome: 'Campinas' }]);
+    const cidades = entrada('Cidades');
+    fireEvent.click(cidades);
+    expect(opcoesDe(cidades)).toEqual(['Belo Horizonte', 'Extrema']);
+    escolher('Cidades', 'Extrema');
+
+    expect(saida.valores.cidades).toEqual([
+      { uf: 'SP', nome: 'Campinas' },
+      { uf: 'MG', nome: 'Extrema' },
+    ]);
+    expect(screen.getByText('Campinas/SP')).toBeInTheDocument();
+    expect(screen.getByText('Extrema/MG')).toBeInTheDocument();
+    expect(paraParametros(SCHEMA_IMOVEIS, saida.valores)).toEqual({
+      finalidade: 'venda',
+      cidades: [
+        { uf: 'SP', nome: 'Campinas' },
+        { uf: 'MG', nome: 'Extrema' },
+      ],
     });
   });
 
-  it('cidades: trocar a UF limpa as cidades escolhidas', () => {
-    const saida = montar({ uf: 'SP', cidades: ['Campinas', 'Santos'] });
-    fireEvent.click(entrada('UF'));
-    fireEvent.click(screen.getByRole('option', { name: 'MG' }));
-    expect(saida.valores).toMatchObject({ uf: 'MG', cidades: [] });
+  it('cidades: o município escolhido sai das opções e não se repete', () => {
+    const saida = montar();
+    escolher('UF', 'SP');
+    escolher('Cidades', 'Campinas');
+    const cidades = entrada('Cidades');
+    fireEvent.click(cidades);
+    expect(opcoesDe(cidades)).toEqual(['São Paulo', 'Santos']);
+    fireEvent.blur(cidades);
+
+    // Voltar à UF depois de passar por outra também não traz a escolhida de volta.
+    escolher('UF', 'MG');
+    escolher('UF', 'SP');
     fireEvent.click(entrada('Cidades'));
-    expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual(['Belo Horizonte']);
+    expect(opcoesDe(entrada('Cidades'))).toEqual(['São Paulo', 'Santos']);
+    expect(saida.valores.cidades).toEqual([{ uf: 'SP', nome: 'Campinas' }]);
   });
 
-  it('cidades: digitar filtra e Enter escolhe a cidade filtrada (D117)', () => {
-    const saida = montar({ uf: 'SP' });
+  it('cidades: o mesmo nome em UFs diferentes são municípios diferentes', () => {
+    const saida = montar();
+    escolher('UF', 'PI');
+    escolher('Cidades', 'Bom Jesus');
+    escolher('UF', 'RS');
+    escolher('Cidades', 'Bom Jesus');
+    expect(saida.valores.cidades).toEqual([
+      { uf: 'PI', nome: 'Bom Jesus' },
+      { uf: 'RS', nome: 'Bom Jesus' },
+    ]);
+    expect(screen.getByText('Bom Jesus/PI')).toBeInTheDocument();
+    expect(screen.getByText('Bom Jesus/RS')).toBeInTheDocument();
+  });
+
+  it('cidades: digitar filtra e Enter escolhe a primeira cidade filtrada (D117)', () => {
+    const saida = montar();
+    escolher('UF', 'SP');
     const cidades = entrada('Cidades');
     fireEvent.click(cidades);
     fireEvent.change(cidades, { target: { value: 'camp' } });
-    expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual(['Campinas']);
+    expect(opcoesDe(cidades)).toEqual(['Campinas']);
 
     fireEvent.keyDown(cidades, { key: 'Enter', code: 'Enter' });
-    expect(saida.valores.cidades).toEqual(['Campinas']);
+    expect(saida.valores.cidades).toEqual([{ uf: 'SP', nome: 'Campinas' }]);
+  });
+
+  it('cidades salvas aparecem com a UF e a UF auxiliar começa na da primeira', () => {
+    montar({
+      cidades: [
+        { uf: 'MG', nome: 'Extrema' },
+        { uf: 'SP', nome: 'Campinas' },
+      ],
+    });
+    expect(screen.getByText('Extrema/MG')).toBeInTheDocument();
+    expect(screen.getByText('Campinas/SP')).toBeInTheDocument();
+    expect(entrada('UF')).toHaveValue('MG');
   });
 
   it('dinheiro: a tela recebe reais e a API recebe centavos', () => {
-    const saida = montar({ finalidade: 'aluguel', uf: 'SP' });
+    const cidades = [{ uf: 'SP', nome: 'Santos' }];
+    const saida = montar({ finalidade: 'aluguel', cidades });
     const campo = entrada('Preço máximo');
     fireEvent.change(campo, { target: { value: 'R$ 4.500,50' } });
     // O NumberInput do Mantine devolve texto quando há zero no fim das casas decimais.
     expect(Number(saida.valores.preco_max_cent)).toBe(4500.5);
     expect(paraParametros(SCHEMA_IMOVEIS, saida.valores)).toEqual({
       finalidade: 'aluguel',
-      uf: 'SP',
+      cidades,
       preco_max_cent: 450050,
     });
   });
@@ -195,9 +271,10 @@ describe('SchemaForm com o schema de imóveis', () => {
         valores={valoresIniciais(SCHEMA_IMOVEIS)}
         onChange={() => {}}
         municipios={MUNICIPIOS}
-        erros={{ uf: 'Obrigatório' }}
+        erros={{ cidades: 'Obrigatório' }}
       />,
     );
     expect(screen.getByText('Obrigatório')).toBeInTheDocument();
+    expect(entrada('Cidades')).toHaveAttribute('aria-invalid', 'true');
   });
 });

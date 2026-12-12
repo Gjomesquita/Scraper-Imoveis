@@ -1,6 +1,6 @@
 // Criação de monitoramento de aluguel e de compra pelo formulário gerado do schema (`05`,
 // critério da fatia 9), com a API simulada (sem rede).
-import { fireEvent, screen, waitFor } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 
 import { criarCliente } from '../../api/client';
 import { SessaoContexto } from '../../auth/sessao';
@@ -16,6 +16,7 @@ vi.mock('../../geo/useMunicipios', () => ({
       ['São Paulo', 'SP', -23.5505, -46.6333],
       ['Campinas', 'SP', -22.9056, -47.0608],
       ['Belo Horizonte', 'MG', -19.9167, -43.9345],
+      ['Extrema', 'MG', -22.854, -46.3178],
     ],
   }),
 }));
@@ -41,16 +42,22 @@ function montar(f: typeof fetch) {
   return aoSalvar;
 }
 
+/** Abre o campo e clica na opção dada, dentro da lista dele (`aria-controls`). */
 function escolher(rotulo: string, opcao: string) {
-  fireEvent.click(entrada(rotulo));
-  fireEvent.click(screen.getByRole('option', { name: opcao }));
+  const campo = entrada(rotulo);
+  fireEvent.click(campo);
+  const id = campo.getAttribute('aria-controls');
+  const lista = id ? document.getElementById(id) : null;
+  if (!lista) throw new Error(`a lista de "${rotulo}" não abriu`);
+  fireEvent.click(within(lista).getByRole('option', { name: opcao }));
+  fireEvent.blur(campo);
 }
 
 const corpoDoPost = (chamadas: Chamada[]) =>
   chamadas.find((c) => c.metodo === 'POST' && c.url === '/monitoramentos')?.corpo;
 
 describe('MonitoramentoForm', () => {
-  it('cria um monitoramento de aluguel', async () => {
+  it('cria um monitoramento de aluguel com cidades de duas UFs (D120)', async () => {
     const { fetch, chamadas } = api();
     const aoSalvar = montar(fetch);
 
@@ -59,6 +66,8 @@ describe('MonitoramentoForm', () => {
     escolher('UF', 'SP');
     escolher('Cidades', 'São Paulo');
     escolher('Cidades', 'Campinas');
+    escolher('UF', 'MG');
+    escolher('Cidades', 'Extrema');
     fireEvent.click(screen.getByRole('checkbox', { name: 'Apartamento' }));
     fireEvent.change(entrada('Preço máximo'), { target: { value: 'R$ 3.500,00' } });
     fireEvent.change(entrada('Quartos (mínimo)'), { target: { value: '2' } });
@@ -74,9 +83,12 @@ describe('MonitoramentoForm', () => {
       notificar: true,
       parametros: {
         finalidade: 'aluguel',
-        uf: 'SP',
         tipos: ['apartamento'],
-        cidades: ['São Paulo', 'Campinas'],
+        cidades: [
+          { uf: 'SP', nome: 'São Paulo' },
+          { uf: 'SP', nome: 'Campinas' },
+          { uf: 'MG', nome: 'Extrema' },
+        ],
         preco_max_cent: 350000,
         quartos_min: 2,
       },
@@ -91,6 +103,7 @@ describe('MonitoramentoForm', () => {
     fireEvent.click(await screen.findByRole('radio', { name: 'Aluguel' }));
     fireEvent.change(entrada('Título'), { target: { value: 'Terreno em BH' } });
     escolher('UF', 'MG');
+    escolher('Cidades', 'Belo Horizonte');
     fireEvent.click(screen.getByRole('checkbox', { name: 'Terreno' }));
     expect(screen.getByRole('radio', { name: 'Compra' })).toBeChecked();
     fireEvent.change(entrada('Preço mínimo'), { target: { value: 'R$ 150.000,00' } });
@@ -109,7 +122,7 @@ describe('MonitoramentoForm', () => {
       notificar: false,
       parametros: {
         finalidade: 'venda',
-        uf: 'MG',
+        cidades: [{ uf: 'MG', nome: 'Belo Horizonte' }],
         tipos: ['terreno'],
         preco_min_cent: 15000000,
       },
@@ -135,23 +148,25 @@ describe('MonitoramentoForm', () => {
     expect(corpoDoPost(chamadas)).toBeUndefined();
   });
 
-  it('o aviso "Obrigatório" da UF some ao escolher a UF (D117)', async () => {
-    const { fetch } = api();
+  it('sem cidade acusa erro e não chama a API; o aviso some ao escolher uma (D117, D120)', async () => {
+    const { fetch, chamadas } = api();
     montar(fetch);
-    await screen.findByRole('radio', { name: 'Aluguel' });
+    fireEvent.click(await screen.findByRole('radio', { name: 'Aluguel' }));
+    fireEvent.change(entrada('Título'), { target: { value: 'Ape' } });
     fireEvent.click(screen.getByRole('button', { name: 'Criar monitoramento' }));
-    expect(await screen.findAllByText('Obrigatório')).toHaveLength(2);
-    expect(entrada('UF')).toHaveAttribute('aria-invalid', 'true');
+    expect(await screen.findAllByText('Obrigatório')).toHaveLength(1);
+    expect(entrada('Cidades')).toHaveAttribute('aria-invalid', 'true');
+    expect(corpoDoPost(chamadas)).toBeUndefined();
 
     escolher('UF', 'SP');
+    // Escolher a UF auxiliar não resolve: o que falta é a cidade.
     expect(screen.getAllByText('Obrigatório')).toHaveLength(1);
-    expect(entrada('UF')).not.toHaveAttribute('aria-invalid', 'true');
-
-    fireEvent.click(screen.getByRole('radio', { name: 'Aluguel' }));
+    escolher('Cidades', 'Campinas');
     expect(screen.queryByText('Obrigatório')).not.toBeInTheDocument();
+    expect(entrada('Cidades')).not.toHaveAttribute('aria-invalid', 'true');
   });
 
-  it('Enter na UF escolhe a opção filtrada e o envio leva a UF (D117)', async () => {
+  it('Enter na UF e na cidade escolhe a opção filtrada e o envio leva a cidade (D117)', async () => {
     const { fetch, chamadas } = api();
     const aoSalvar = montar(fetch);
     fireEvent.click(await screen.findByRole('radio', { name: 'Aluguel' }));
@@ -162,12 +177,20 @@ describe('MonitoramentoForm', () => {
     fireEvent.change(uf, { target: { value: 'SP' } });
     fireEvent.keyDown(uf, { key: 'Enter', code: 'Enter' });
     expect(uf).toHaveValue('SP');
-    expect(entrada('Cidades')).toBeEnabled();
+
+    const cidades = entrada('Cidades');
+    expect(cidades).toBeEnabled();
+    fireEvent.click(cidades);
+    fireEvent.change(cidades, { target: { value: 'camp' } });
+    fireEvent.keyDown(cidades, { key: 'Enter', code: 'Enter' });
     expect(corpoDoPost(chamadas)).toBeUndefined();
 
     fireEvent.click(screen.getByRole('button', { name: 'Criar monitoramento' }));
     await waitFor(() => expect(aoSalvar).toHaveBeenCalled());
-    expect(corpoDoPost(chamadas)).toMatchObject({ parametros: { finalidade: 'aluguel', uf: 'SP' } });
+    expect(corpoDoPost(chamadas)).toMatchObject({
+      parametros: { finalidade: 'aluguel', cidades: [{ uf: 'SP', nome: 'Campinas' }] },
+    });
+    expect(corpoDoPost(chamadas)).not.toHaveProperty('parametros.uf');
   });
 
   it('mostra o detail do 422 do servidor', async () => {
@@ -178,8 +201,27 @@ describe('MonitoramentoForm', () => {
     fireEvent.click(await screen.findByRole('radio', { name: 'Aluguel' }));
     fireEvent.change(entrada('Título'), { target: { value: 'X' } });
     escolher('UF', 'SP');
+    escolher('Cidades', 'Campinas');
     fireEvent.click(screen.getByRole('button', { name: 'Criar monitoramento' }));
     expect(await screen.findByText('titulo: muito longo')).toBeInTheDocument();
+    expect(aoSalvar).not.toHaveBeenCalled();
+  });
+
+  it('mostra a recusa (422) de busca que não cabe no orçamento da fonte (D120 item 5)', async () => {
+    const recusa = 'As buscas pedidas passam do limite da fonte; divida em mais de um monitoramento.';
+    const { fetch } = api(() => json({ detail: recusa }, 422));
+    const aoSalvar = montar(fetch);
+    fireEvent.click(await screen.findByRole('radio', { name: 'Compra' }));
+    fireEvent.change(entrada('Título'), { target: { value: 'Duas UFs' } });
+    for (const [uf, cidade] of [
+      ['SP', 'Campinas'],
+      ['MG', 'Extrema'],
+    ] as const) {
+      escolher('UF', uf);
+      escolher('Cidades', cidade);
+    }
+    fireEvent.click(screen.getByRole('button', { name: 'Criar monitoramento' }));
+    expect(await screen.findByText(recusa)).toBeInTheDocument();
     expect(aoSalvar).not.toHaveBeenCalled();
   });
 });

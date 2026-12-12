@@ -21,8 +21,9 @@ export interface DicasUi {
   /** Por ora só `centavos`: inteiro em centavos; a interface mostra e recebe reais. */
   unidade?: 'centavos';
   /**
-   * Por ora só `municipio`, com `uf_campo` apontando a propriedade da UF. Em propriedade `array`,
-   * escolha múltipla (D119 item 3).
+   * Por ora só `municipio`. Com `uf_campo` (apontando a propriedade da UF), escolha de um
+   * município dessa UF (D116). Em propriedade `array` de objetos `{uf, nome}`, sem `uf_campo`,
+   * escolha múltipla de municípios de qualquer UF (D120 item 6).
    */
   widget?: 'municipio';
   uf_campo?: string;
@@ -36,11 +37,20 @@ export interface PropriedadeSchema {
   enum?: ValorOpcao[];
   anyOf?: PropriedadeSchema[];
   items?: PropriedadeSchema;
+  /** Referência a `$defs` (itens de objeto do Pydantic); o formulário não a resolve. */
+  $ref?: string;
+  minItems?: number;
   minimum?: number;
   maximum?: number;
   minLength?: number;
   default?: unknown;
   'x-ui'?: DicasUi;
+}
+
+/** Um município e a sua UF: item do widget `municipio` em lista (D120 itens 1 e 6). */
+export interface Municipio {
+  uf: string;
+  nome: string;
 }
 
 export interface SchemaVertical {
@@ -50,4 +60,6 @@ export interface SchemaVertical {
   properties: Record<string, PropriedadeSchema>;
   required?: string[];
   additionalProperties?: boolean;
+  /** Modelos aninhados do Pydantic (por exemplo, os itens de `cidades`, D120). */
+  $defs?: Record<string, unknown>;
 }

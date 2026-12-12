@@ -1,9 +1,11 @@
 // Regras do formulário gerado do schema real de imóveis (D116).
 import { SCHEMA_IMOVEIS } from '../test/schema';
+import type { SchemaVertical } from './tipos';
 import {
   aplicarMudanca,
   camposDoSchema,
   centavosParaReais,
+  comoMunicipios,
   opcoesDoCampo,
   opcoesValidas,
   paraParametros,
@@ -24,7 +26,6 @@ describe('campos do schema de imóveis', () => {
     const tipos = Object.fromEntries(camposDoSchema(SCHEMA_IMOVEIS).map((c) => [c.nome, c.tipo]));
     expect(tipos).toEqual({
       finalidade: 'escolha',
-      uf: 'escolha',
       tipos: 'escolha_multipla',
       cidades: 'municipios',
       bairros: 'lista_texto',
@@ -38,7 +39,7 @@ describe('campos do schema de imóveis', () => {
 
   it('rótulos vêm do title; obrigatórios do required', () => {
     expect(campo('finalidade')).toMatchObject({ rotulo: 'Finalidade', obrigatorio: true });
-    expect(campo('uf')).toMatchObject({ rotulo: 'UF', obrigatorio: true });
+    expect(campo('cidades')).toMatchObject({ rotulo: 'Cidades', obrigatorio: true });
     expect(campo('preco_max_cent')).toMatchObject({ rotulo: 'Preço máximo', obrigatorio: false });
   });
 
@@ -94,11 +95,75 @@ describe('campos do schema de imóveis', () => {
     expect(aplicarMudanca(SCHEMA_IMOVEIS, depois, 'tipos', ['casa']).finalidade).toBe('venda');
   });
 
-  it('trocar a UF limpa as cidades (uf_campo, D119 item 3)', () => {
-    const antes = { ...valoresIniciais(SCHEMA_IMOVEIS), uf: 'SP', cidades: ['Campinas', 'Santos'] };
+  it('cidades: municípios de qualquer UF, sem UF no topo (D120 itens 1 e 6)', () => {
+    expect(SCHEMA_IMOVEIS.properties).not.toHaveProperty('uf');
+    expect(campo('cidades')).toMatchObject({ tipo: 'municipios', dicas: { widget: 'municipio' } });
+    expect(campo('cidades').dicas.uf_campo).toBeUndefined();
     expect(valoresIniciais(SCHEMA_IMOVEIS).cidades).toEqual([]);
-    expect(aplicarMudanca(SCHEMA_IMOVEIS, antes, 'uf', 'SP').cidades).toEqual(['Campinas', 'Santos']);
-    expect(aplicarMudanca(SCHEMA_IMOVEIS, antes, 'uf', 'MG').cidades).toEqual([]);
+  });
+});
+
+describe('widget municipio: as formas do contrato (D116, D120 item 6)', () => {
+  const schema: SchemaVertical = {
+    type: 'object',
+    properties: {
+      uf: { type: 'string', title: 'UF', 'x-ui': { opcoes: [{ valor: 'SP', rotulo: 'SP' }] } },
+      cidade: { type: 'string', title: 'Cidade', 'x-ui': { widget: 'municipio', uf_campo: 'uf' } },
+      nomes: {
+        type: 'array',
+        items: { type: 'string' },
+        'x-ui': { widget: 'municipio', uf_campo: 'uf' },
+      },
+      lista: { type: 'array', items: { $ref: '#/$defs/Cidade' }, 'x-ui': { widget: 'municipio' } },
+    },
+  };
+  const tipo = (nome: string) => camposDoSchema(schema).find((c) => c.nome === nome)?.tipo;
+
+  it('um município com uf_campo; lista de objetos sem uf_campo; a forma da D119 saiu', () => {
+    expect(tipo('cidade')).toBe('municipio');
+    expect(tipo('lista')).toBe('municipios');
+    expect(tipo('nomes')).toBe('desconhecido');
+  });
+
+  it('trocar a UF limpa o município da forma simples, mas não a lista de qualquer UF', () => {
+    const antes = {
+      ...valoresIniciais(schema),
+      uf: 'SP',
+      cidade: 'Campinas',
+      lista: [{ uf: 'SP', nome: 'Campinas' }],
+    };
+    expect(aplicarMudanca(schema, antes, 'uf', 'SP').cidade).toBe('Campinas');
+    const depois = aplicarMudanca(schema, antes, 'uf', 'MG');
+    expect(depois).toMatchObject({ cidade: null, lista: [{ uf: 'SP', nome: 'Campinas' }] });
+  });
+});
+
+describe('municípios {uf, nome}', () => {
+  it('normaliza, tira o que está fora do formato e não repete o par UF e nome', () => {
+    expect(
+      comoMunicipios([
+        { uf: 'sp', nome: ' Campinas ' },
+        { uf: 'SP', nome: 'Campinas' },
+        { uf: 'MG', nome: 'Campinas' },
+        'Santos',
+        { uf: 'SP' },
+        { uf: 'SP', nome: '' },
+        null,
+      ]),
+    ).toEqual([
+      { uf: 'SP', nome: 'Campinas' },
+      { uf: 'MG', nome: 'Campinas' },
+    ]);
+    expect(comoMunicipios('SP')).toEqual([]);
+  });
+
+  it('parâmetros salvos voltam como objetos; o formato antigo (nomes) não', () => {
+    const salvos = [
+      { uf: 'SP', nome: 'Campinas' },
+      { uf: 'MG', nome: 'Extrema' },
+    ];
+    expect(valoresIniciais(SCHEMA_IMOVEIS, { cidades: salvos }).cidades).toEqual(salvos);
+    expect(valoresIniciais(SCHEMA_IMOVEIS, { cidades: ['Campinas'] }).cidades).toEqual([]);
   });
 });
 
@@ -114,7 +179,7 @@ describe('reais ↔ centavos', () => {
   it('parâmetros salvos em centavos voltam em reais para a tela', () => {
     const v = valoresIniciais(SCHEMA_IMOVEIS, {
       finalidade: 'aluguel',
-      uf: 'SP',
+      cidades: [{ uf: 'SP', nome: 'São Paulo' }],
       preco_max_cent: 350050,
     });
     expect(v.preco_max_cent).toBe(3500.5);
@@ -127,18 +192,23 @@ describe('objeto de parâmetros para a API', () => {
     const valores = {
       ...valoresIniciais(SCHEMA_IMOVEIS),
       finalidade: 'aluguel',
-      uf: 'SP',
       tipos: ['apartamento'],
-      cidades: ['São Paulo', ' Osasco ', ''],
+      cidades: [
+        { uf: 'SP', nome: 'São Paulo' },
+        { uf: 'MG', nome: ' Extrema ' },
+        { uf: 'SP', nome: 'São Paulo' },
+      ],
       bairros: [' Pinheiros ', ''],
       preco_max_cent: 4500.5,
       quartos_min: 2,
     };
     expect(paraParametros(SCHEMA_IMOVEIS, valores)).toEqual({
       finalidade: 'aluguel',
-      uf: 'SP',
       tipos: ['apartamento'],
-      cidades: ['São Paulo', 'Osasco'],
+      cidades: [
+        { uf: 'SP', nome: 'São Paulo' },
+        { uf: 'MG', nome: 'Extrema' },
+      ],
       bairros: ['Pinheiros'],
       preco_max_cent: 450050,
       quartos_min: 2,
@@ -149,14 +219,14 @@ describe('objeto de parâmetros para a API', () => {
     const valores = {
       ...valoresIniciais(SCHEMA_IMOVEIS),
       finalidade: 'venda',
-      uf: 'MG',
+      cidades: [{ uf: 'MG', nome: 'Belo Horizonte' }],
       tipos: ['terreno'],
       preco_min_cent: 150000,
       area_min_m2: 360.5,
     };
     expect(paraParametros(SCHEMA_IMOVEIS, valores)).toEqual({
       finalidade: 'venda',
-      uf: 'MG',
+      cidades: [{ uf: 'MG', nome: 'Belo Horizonte' }],
       tipos: ['terreno'],
       preco_min_cent: 15000000,
       area_min_m2: 360.5,
@@ -164,30 +234,36 @@ describe('objeto de parâmetros para a API', () => {
   });
 
   it('terreno com aluguel não chega à API', () => {
-    const valores = { ...valoresIniciais(SCHEMA_IMOVEIS), finalidade: 'aluguel', uf: 'SP', tipos: ['terreno'] };
-    expect(paraParametros(SCHEMA_IMOVEIS, valores)).toEqual({ finalidade: 'aluguel', uf: 'SP' });
+    const cidades = [{ uf: 'SP', nome: 'Santos' }];
+    const valores = { ...valoresIniciais(SCHEMA_IMOVEIS), finalidade: 'aluguel', cidades, tipos: ['terreno'] };
+    expect(paraParametros(SCHEMA_IMOVEIS, valores)).toEqual({ finalidade: 'aluguel', cidades });
   });
 
-  it('valida só os obrigatórios', () => {
+  it('valida só os obrigatórios; lista de cidades vazia acusa erro (D120 item 1)', () => {
     expect(validar(SCHEMA_IMOVEIS, valoresIniciais(SCHEMA_IMOVEIS))).toEqual({
       finalidade: 'Obrigatório',
-      uf: 'Obrigatório',
+      cidades: 'Obrigatório',
     });
-    expect(validar(SCHEMA_IMOVEIS, { finalidade: 'venda', uf: 'SP' })).toEqual({});
+    expect(validar(SCHEMA_IMOVEIS, { finalidade: 'venda', cidades: ['Campinas'] })).toEqual({
+      cidades: 'Obrigatório',
+    });
+    expect(
+      validar(SCHEMA_IMOVEIS, { finalidade: 'venda', cidades: [{ uf: 'SP', nome: 'Campinas' }] }),
+    ).toEqual({});
   });
 
   it('o erro sai quando o campo passa a valer e não volta antes do próximo envio (D117)', () => {
     const vazios = valoresIniciais(SCHEMA_IMOVEIS);
     const erros = validar(SCHEMA_IMOVEIS, vazios);
 
-    const comUf = { ...vazios, uf: 'SP' };
-    const depois = revalidarErros(SCHEMA_IMOVEIS, comUf, erros);
+    const comCidade = { ...vazios, cidades: [{ uf: 'SP', nome: 'Campinas' }] };
+    const depois = revalidarErros(SCHEMA_IMOVEIS, comCidade, erros);
     expect(depois).toEqual({ finalidade: 'Obrigatório' });
 
     // Mudança que não resolve nada devolve o mesmo objeto (sem renderizar à toa).
-    expect(revalidarErros(SCHEMA_IMOVEIS, { ...comUf, quartos_min: 2 }, depois)).toBe(depois);
+    expect(revalidarErros(SCHEMA_IMOVEIS, { ...comCidade, quartos_min: 2 }, depois)).toBe(depois);
 
-    // Limpar a UF de novo não traz o aviso de volta: isso é do envio (validar).
+    // Tirar as cidades de novo não traz o aviso de volta: isso é do envio (validar).
     expect(revalidarErros(SCHEMA_IMOVEIS, vazios, depois)).toEqual({ finalidade: 'Obrigatório' });
     expect(revalidarErros(SCHEMA_IMOVEIS, vazios, {})).toEqual({});
   });

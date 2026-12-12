@@ -3,7 +3,14 @@
 // opção (D119 item 4), a conversão reais ↔ centavos e a montagem do objeto de parâmetros. Sem
 // React; o `SchemaForm` só desenha o que sai daqui.
 
-import type { DicasUi, OpcaoUi, PropriedadeSchema, SchemaVertical, ValorOpcao } from './tipos';
+import type {
+  DicasUi,
+  Municipio,
+  OpcaoUi,
+  PropriedadeSchema,
+  SchemaVertical,
+  ValorOpcao,
+} from './tipos';
 
 export type TipoCampo =
   | 'municipio'
@@ -40,8 +47,13 @@ function desembrulhar(prop: PropriedadeSchema): PropriedadeSchema {
 }
 
 function tipoDoCampo(base: PropriedadeSchema, dicas: DicasUi): TipoCampo {
-  // D119 item 3: o widget `municipio` numa `array` é escolha múltipla.
-  if (dicas.widget === 'municipio') return base.type === 'array' ? 'municipios' : 'municipio';
+  if (dicas.widget === 'municipio') {
+    // D120 item 6: numa `array` (de objetos `{uf, nome}`), sem `uf_campo`, é a escolha múltipla
+    // de municípios de qualquer UF. A forma da D119 (lista de nomes com `uf_campo`) saiu.
+    if (base.type === 'array') return dicas.uf_campo ? 'desconhecido' : 'municipios';
+    // D116: um município da UF de `uf_campo`.
+    return 'municipio';
+  }
   if (dicas.opcoes) return base.type === 'array' ? 'escolha_multipla' : 'escolha';
   if (dicas.unidade === 'centavos') return 'dinheiro';
   if (base.enum) return 'escolha';
@@ -100,6 +112,32 @@ export function opcoesValidas(campo: Campo, valores: Valores): OpcaoUi[] {
   return opcoesDoCampo(campo).filter((o) => opcaoValida(o, valores));
 }
 
+/** Chave de um município na interface: UF e nome juntos (o mesmo nome existe em várias UFs). */
+export const chaveMunicipio = (m: Municipio): string => `${m.uf}|${m.nome}`;
+
+/** Exibição de um município escolhido, com a UF (D120 item 6). */
+export const rotuloMunicipio = (m: Municipio): string => `${m.nome}/${m.uf}`;
+
+/**
+ * Os municípios `{uf, nome}` de um valor (salvo ou da interface), na ordem, sem os itens fora do
+ * formato e sem repetir o par UF e nome (D120 item 1: pares repetidos são recusados).
+ */
+export function comoMunicipios(valor: unknown): Municipio[] {
+  if (!Array.isArray(valor)) return [];
+  const vistos = new Set<string>();
+  const saida: Municipio[] = [];
+  for (const item of valor) {
+    if (!item || typeof item !== 'object') continue;
+    const { uf, nome } = item as Record<string, unknown>;
+    if (typeof uf !== 'string' || typeof nome !== 'string') continue;
+    const m = { uf: uf.trim().toUpperCase(), nome: nome.trim() };
+    if (!m.uf || !m.nome || vistos.has(chaveMunicipio(m))) continue;
+    vistos.add(chaveMunicipio(m));
+    saida.push(m);
+  }
+  return saida;
+}
+
 /** Centavos (inteiro da API) → reais (número da interface). */
 export const centavosParaReais = (centavos: number): number => centavos / 100;
 
@@ -143,6 +181,8 @@ export function valoresIniciais(schema: SchemaVertical, parametros: Valores = {}
       valores[campo.nome] = valorVazio(campo);
     } else if (campo.tipo === 'dinheiro' && typeof origem === 'number') {
       valores[campo.nome] = centavosParaReais(origem);
+    } else if (campo.tipo === 'municipios') {
+      valores[campo.nome] = comoMunicipios(origem);
     } else {
       valores[campo.nome] = origem;
     }
@@ -183,7 +223,8 @@ function opcoesMarcadas(campo: Campo, antes: unknown, depois: unknown): OpcaoUi[
  * Aplica a mudança de um campo:
  * - a opção marcada cujo `so_com` não vale ajusta as propriedades citadas (D119 item 4: marcar
  *   "Terreno" escolhe "Compra");
- * - a UF trocada limpa os municípios que dependiam dela (`uf_campo`);
+ * - a UF trocada limpa o município que dependia dela (`uf_campo`, D116); a lista de municípios de
+ *   qualquer UF (D120) não depende de outra propriedade;
  * - por fim, saneia as escolhas que deixaram de valer (`so_com`).
  */
 export function aplicarMudanca(
@@ -208,7 +249,7 @@ export function aplicarMudanca(
   }
   for (const c of campos) {
     const ufCampo = c.dicas.uf_campo;
-    if ((c.tipo === 'municipio' || c.tipo === 'municipios') && ufCampo && mudados.has(ufCampo)) {
+    if (c.tipo === 'municipio' && ufCampo && mudados.has(ufCampo)) {
       novos[c.nome] = valorVazio(c);
     }
   }
@@ -219,7 +260,9 @@ export function aplicarMudanca(
 export function validar(schema: SchemaVertical, valores: Valores): Record<string, string> {
   const erros: Record<string, string> = {};
   for (const campo of camposDoSchema(schema)) {
-    if (campo.obrigatorio && vazio(valores[campo.nome])) {
+    const valor = valores[campo.nome];
+    const semValor = campo.tipo === 'municipios' ? comoMunicipios(valor).length === 0 : vazio(valor);
+    if (campo.obrigatorio && semValor) {
       erros[campo.nome] = 'Obrigatório';
     }
   }
@@ -251,6 +294,11 @@ export function paraParametros(schema: SchemaVertical, valores: Valores): Valore
   for (const campo of camposDoSchema(schema)) {
     const valor = limpos[campo.nome];
     if (vazio(valor) || campo.tipo === 'desconhecido') continue;
+    if (campo.tipo === 'municipios') {
+      const municipios = comoMunicipios(valor);
+      if (municipios.length > 0) parametros[campo.nome] = municipios;
+      continue;
+    }
     switch (campo.tipo) {
       case 'dinheiro':
         parametros[campo.nome] = reaisParaCentavos(Number(valor));
@@ -265,7 +313,6 @@ export function paraParametros(schema: SchemaVertical, valores: Valores): Valore
       case 'municipio':
         parametros[campo.nome] = String(valor).trim();
         break;
-      case 'municipios':
       case 'lista_texto': {
         const itens = (valor as unknown[]).map((v) => String(v).trim()).filter((v) => v !== '');
         if (itens.length > 0) parametros[campo.nome] = itens;

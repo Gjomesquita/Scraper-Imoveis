@@ -1,14 +1,15 @@
-// D115 item 12: as UFs portadas do Busca-rodas não podem divergir das do schema da vertical
-// (`x-ui.opcoes` de `uf`, que sai de `UFS` da validação, D116 item 3).
-import { SCHEMA_IMOVEIS } from '../test/schema';
+// D115 item 12: as UFs portadas do Busca-rodas são a escolha de UF auxiliar do widget
+// `municipio` em lista (D120 item 6) e não podem divergir das UFs da tabela de municípios.
+import municipios from './dados/municipios.json';
 import { NOMES_UF, REGIOES, regiaoDaUf, UFS } from './localidades';
+import type { LinhaMunicipio } from './useMunicipios';
 
-const ufsDoSchema = (SCHEMA_IMOVEIS.properties.uf?.['x-ui']?.opcoes ?? []).map((o) => o.valor);
+const ufsDaTabela = [...new Set((municipios as LinhaMunicipio[]).map(([, uf]) => uf))].sort();
 
 describe('localidades', () => {
-  it('a lista de UFs das regiões é a mesma do schema de imóveis', () => {
-    expect(ufsDoSchema).toHaveLength(27);
-    expect([...UFS]).toEqual([...ufsDoSchema].sort());
+  it('a lista de UFs das regiões é a mesma da tabela de municípios', () => {
+    expect(ufsDaTabela).toHaveLength(27);
+    expect([...UFS]).toEqual(ufsDaTabela);
   });
 
   it('cada UF está em uma região só e tem nome', () => {

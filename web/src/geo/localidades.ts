@@ -1,7 +1,7 @@
 // Regiões do Brasil (IBGE) e os nomes das UFs, portados do Busca-rodas
 // (`web-interface/src/utils/localidades.js`, commit 080bdb1; D115 item 12).
-// A lista de UFs que vale para a busca é a do schema da vertical (`x-ui.opcoes` de `uf`, D116);
-// um teste confere que as duas não divergem.
+// `UFS` é a escolha de UF auxiliar do widget `municipio` em lista (D120 item 6); um teste confere
+// que ela é a mesma das UFs da tabela de municípios.
 
 export interface Regiao {
   nome: string;
