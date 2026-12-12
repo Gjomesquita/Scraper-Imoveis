@@ -1,4 +1,5 @@
-"""Rotas da API (S8): saúde, verticais, monitoramentos, ofertas, verificações e busca avulsa.
+"""Rotas da API (S8): saúde, verticais, monitoramentos, ofertas, marcas, sumidos, eventos,
+verificações e busca avulsa.
 
 Códigos comuns: 401 sem token (middleware, D112 item 2), 404 recurso inexistente, 422 entrada
 inválida (modelo, parâmetros da vertical ou ``CHECK`` do banco, D112 item 8), 503 quando a rota
@@ -25,14 +26,19 @@ from scraper_platform.api.modelos import (
     BuscaEntrada,
     BuscaFonte,
     BuscaSaida,
+    EventoSaida,
     EventosVistos,
+    ExclusaoEntrada,
     ExecucaoAceita,
+    FavoritoEntrada,
+    HistoricoSaida,
     MonitoramentoAlteracao,
     MonitoramentoEntrada,
     MonitoramentoSaida,
     OfertaSaida,
     OpcoesSaida,
     Saude,
+    SumidoSaida,
     VerificacaoSaida,
     VerticalSaida,
 )
@@ -44,15 +50,19 @@ from scraper_platform.store import (
     OpcoesMonitoramento,
     atualizar_monitoramento,
     criar_monitoramento,
-    definir_fontes,
     excluir_monitoramento,
     fontes_do_monitoramento,
     fontes_escolhidas,
+    historico_ofertas,
+    listar_eventos,
     listar_monitoramentos,
     listar_presencas,
+    listar_sumidos,
     listar_verificacoes,
     listar_verticais,
     marcar_eventos_vistos,
+    marcar_exclusao,
+    marcar_favorito,
     obter_monitoramento,
 )
 
@@ -213,7 +223,10 @@ async def obter(monitoramento_id: int, rec: Rec) -> MonitoramentoSaida:
 async def alterar(
     monitoramento_id: int, entrada: MonitoramentoAlteracao, rec: Rec
 ) -> MonitoramentoSaida:
-    """Altera só os campos enviados; arquivar é ``estado: arquivado`` (D112 item 9)."""
+    """Altera só os campos enviados; arquivar é ``estado: arquivado`` (D112 item 9).
+
+    Fontes e demais campos numa transação só (D113 item 2): um 422 não deixa nada pela metade.
+    """
     mon = _obter(rec, monitoramento_id)
     enviados = entrada.model_dump(exclude_unset=True)
     for nome in ("parametros", "opcoes", "fontes", "estado"):
@@ -221,18 +234,24 @@ async def alterar(
             raise HTTPException(422, f"{nome} não pode ser nulo")
     campos: dict[str, Any] = {
         nome: enviados[nome]
-        for nome in ("titulo", "estado", "frequencia_min", "hora_diario_min", "notificar")
+        for nome in (
+            "titulo",
+            "estado",
+            "frequencia_min",
+            "hora_diario_min",
+            "notificar",
+            "referencia_cidade",
+            "referencia_uf",
+            "fontes",
+        )
         if nome in enviados
     }
     if "parametros" in enviados:
         campos["parametros"] = _valida_parametros(rec, mon.vertical_slug, enviados["parametros"])
     if "opcoes" in enviados:
         campos["opcoes"] = _opcoes(mon.opcoes, enviados["opcoes"])
-    agora = rec.agora()
     try:
-        if "fontes" in enviados:
-            definir_fontes(rec.conn, monitoramento_id, enviados["fontes"], agora=agora)
-        atualizar_monitoramento(rec.conn, monitoramento_id, agora=agora, **campos)
+        atualizar_monitoramento(rec.conn, monitoramento_id, agora=rec.agora(), **campos)
     except LookupError as exc:  # fonte fora do catálogo
         raise HTTPException(422, str(exc)) from exc
     finally:
@@ -326,6 +345,103 @@ async def eventos_vistos(monitoramento_id: int, rec: Rec) -> EventosVistos:
     _obter(rec, monitoramento_id)
     marcados = marcar_eventos_vistos(rec.conn, monitoramento_id, agora=rec.agora())
     return EventosVistos(marcados=marcados)
+
+
+def _pagina(lista: list[Any], limite: int, deslocamento: int) -> list[Any]:
+    """Paginação das listas cujas consultas do store não paginam (D112 item 6)."""
+    return lista[deslocamento : deslocamento + limite]
+
+
+def _confere_oferta(rec: Recursos, monitoramento_id: int, anuncio_id: int) -> None:
+    """404 se o monitoramento não existe ou se o anúncio nunca apareceu nele."""
+    _obter(rec, monitoramento_id)
+    linha = rec.conn.execute(
+        "SELECT 1 FROM presenca WHERE monitoramento_id = ? AND anuncio_id = ?",
+        (monitoramento_id, anuncio_id),
+    ).fetchone()
+    if linha is None:
+        raise HTTPException(
+            404, f"a oferta {anuncio_id} nunca apareceu no monitoramento {monitoramento_id}"
+        )
+
+
+@monitoramentos.put("/{monitoramento_id}/ofertas/{anuncio_id}/favorito", status_code=204)
+async def favorito(
+    monitoramento_id: int, anuncio_id: int, entrada: FavoritoEntrada, rec: Rec
+) -> Response:
+    """Liga ou desliga o favorito só neste monitoramento (I9; dicionário 4.7, D113 item 4)."""
+    _confere_oferta(rec, monitoramento_id, anuncio_id)
+    marcar_favorito(rec.conn, monitoramento_id, anuncio_id, entrada.favorito, agora=rec.agora())
+    return Response(status_code=204)
+
+
+@monitoramentos.put("/{monitoramento_id}/ofertas/{anuncio_id}/exclusao", status_code=204)
+async def exclusao(
+    monitoramento_id: int, anuncio_id: int, entrada: ExclusaoEntrada, rec: Rec
+) -> Response:
+    """Exclui (com ``motivo``) ou desfaz a exclusão neste monitoramento (dicionário 4.7, C5).
+
+    422 ao excluir sem ``motivo``.
+    """
+    _confere_oferta(rec, monitoramento_id, anuncio_id)
+    try:
+        marcar_exclusao(
+            rec.conn,
+            monitoramento_id,
+            anuncio_id,
+            entrada.excluido,
+            agora=rec.agora(),
+            motivo=entrada.motivo,
+        )
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    return Response(status_code=204)
+
+
+@monitoramentos.get("/{monitoramento_id}/ofertas/{anuncio_id}/historico")
+async def historico(
+    monitoramento_id: int,
+    anuncio_id: int,
+    rec: Rec,
+    limite: Limite = LIMITE_PADRAO,
+    deslocamento: Deslocamento = 0,
+) -> list[HistoricoSaida]:
+    """Histórico de estados da oferta, do mais antigo ao corrente (D113 item 4).
+
+    A oferta é global (dicionário 4.5); a rota fica sob o monitoramento em que ela apareceu.
+    """
+    _confere_oferta(rec, monitoramento_id, anuncio_id)
+    linhas = _pagina(historico_ofertas(rec.conn, anuncio_id), limite, deslocamento)
+    return [HistoricoSaida.model_validate(h) for h in linhas]
+
+
+@monitoramentos.get("/{monitoramento_id}/sumidos")
+async def sumidos(
+    monitoramento_id: int,
+    rec: Rec,
+    n: Annotated[int | None, Query(ge=1)] = None,
+    limite: Limite = LIMITE_PADRAO,
+    deslocamento: Deslocamento = 0,
+) -> list[SumidoSaida]:
+    """Anúncios ausentes em pelo menos ``n`` verificações completas (D98), por ``ultima_vez``
+    decrescente; ``n`` omitido usa ``opcoes.sumico_apos``."""
+    _obter(rec, monitoramento_id)
+    lista = _pagina(listar_sumidos(rec.conn, monitoramento_id, n), limite, deslocamento)
+    return [SumidoSaida.model_validate(s, from_attributes=True) for s in lista]
+
+
+@monitoramentos.get("/{monitoramento_id}/eventos")
+async def eventos(
+    monitoramento_id: int,
+    rec: Rec,
+    so_nao_vistos: bool = False,
+    limite: Limite = LIMITE_PADRAO,
+    deslocamento: Deslocamento = 0,
+) -> list[EventoSaida]:
+    """Novidades do monitoramento, da mais recente para a mais antiga (D113 item 4)."""
+    _obter(rec, monitoramento_id)
+    lista = listar_eventos(rec.conn, monitoramento_id, so_nao_vistos=so_nao_vistos)
+    return [EventoSaida.model_validate(e) for e in _pagina(lista, limite, deslocamento)]
 
 
 # ---------------------------------------------------------------- busca avulsa

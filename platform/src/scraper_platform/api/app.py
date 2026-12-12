@@ -14,8 +14,9 @@ thread para o banco.
 
 Autenticação (D112 itens 2 e 3): ``Authorization: Bearer <token>`` comparado com
 ``secrets.compare_digest``; sem token ou com token errado, 401 em tudo menos ``/health``,
-inclusive ``/docs`` e ``/openapi.json``. CORS só para ``config.cors_origins`` (item 4); o CORS
-fica por fora da autenticação, para responder ao *preflight* e marcar também os 401.
+inclusive ``/openapi.json``; não há ``/docs`` nem ``/redoc`` (D113 item 1). CORS só para
+``config.cors_origins`` (D112 item 4); o CORS fica por fora da autenticação, para responder ao
+*preflight* e marcar também os 401.
 """
 
 from __future__ import annotations
@@ -127,6 +128,9 @@ def create_app(config: Config, *, recursos: Recursos | None = None) -> FastAPI:
         version=__version__,
         description="API da plataforma: monitoramentos, ofertas, verificações e busca avulsa.",
         lifespan=vida,
+        # D113 item 1: o Swagger busca o /openapi.json sem o token; o esquema segue servido.
+        docs_url=None,
+        redoc_url=None,
     )
     if recursos is not None:
         app.state.recursos = recursos

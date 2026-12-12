@@ -38,6 +38,20 @@ uv run --no-sync pytest engine/tests
 uv sync --locked                  # volta ao ambiente completo
 ```
 
+## Rodar a plataforma
+
+As variáveis `IMOVEIS_*` vêm do ambiente do processo; o arquivo `.env` não é lido (D110). Veja `.env.example`.
+
+```sh
+uv run scraper-platform gerar-token      # imprime um token; ponha em IMOVEIS_API_TOKEN
+uv run scraper-platform migrar           # cria ou atualiza o banco (IMOVEIS_DB_PATH ou --db)
+uv run scraper-platform sincronizar      # carrega as verticais instaladas no catálogo
+uv run scraper-platform servir           # API em IMOVEIS_HOST:IMOVEIS_PORT, com o agendador se IMOVEIS_SCHEDULER_ENABLED=true
+uv run scraper-platform agendador        # só o agendador, sem API
+```
+
+Um só processo com o agendador ligado por banco (D107, D111): ou `servir` com `IMOVEIS_SCHEDULER_ENABLED=true`, ou `agendador`, nunca os dois.
+
 ## Regra de dependência entre pacotes
 
 ```

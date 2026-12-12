@@ -216,7 +216,11 @@ def test_401_em_tudo_menos_health(cliente: Cliente, catalogo_livros: NovoLivros)
     # dos sub-roteadores sob demanda).
     app: FastAPI = c.app  # type: ignore[assignment]
     for caminho, metodos in app.openapi()["paths"].items():
-        concreto = caminho.replace("{monitoramento_id}", "1").replace("{slug}", "livros")
+        concreto = (
+            caminho.replace("{monitoramento_id}", "1")
+            .replace("{anuncio_id}", "1")
+            .replace("{slug}", "livros")
+        )
         pedidos.update((m.upper(), concreto) for m in metodos)
     assert ("POST", "/busca") in pedidos and ("DELETE", "/monitoramentos/1") in pedidos
     for metodo, caminho in sorted(pedidos):
@@ -235,10 +239,15 @@ def test_401_em_tudo_menos_health(cliente: Cliente, catalogo_livros: NovoLivros)
     assert c.get("/health").status_code == 200
 
 
-def test_docs_e_openapi_com_token(cliente: Cliente) -> None:
+def test_sem_docs_e_openapi_so_com_token(cliente: Cliente) -> None:
+    """D113 item 1: sem ``/docs`` e ``/redoc``; ``/openapi.json`` continua atrás do token."""
     c = cliente()
-    assert c.get("/docs").status_code == 200
-    spec = c.get("/openapi.json").json()
+    for caminho in ("/docs", "/redoc", "/docs/oauth2-redirect"):
+        assert c.get(caminho).status_code == 404, caminho
+    assert cliente(token=False).get("/openapi.json").status_code == 401
+    r = c.get("/openapi.json")
+    assert r.status_code == 200
+    spec = r.json()
     for caminho in (
         "/health",
         "/verticais",
@@ -249,6 +258,11 @@ def test_docs_e_openapi_com_token(cliente: Cliente) -> None:
         "/monitoramentos/{monitoramento_id}/ofertas",
         "/monitoramentos/{monitoramento_id}/verificacoes",
         "/monitoramentos/{monitoramento_id}/eventos/vistos",
+        "/monitoramentos/{monitoramento_id}/eventos",
+        "/monitoramentos/{monitoramento_id}/sumidos",
+        "/monitoramentos/{monitoramento_id}/ofertas/{anuncio_id}/favorito",
+        "/monitoramentos/{monitoramento_id}/ofertas/{anuncio_id}/exclusao",
+        "/monitoramentos/{monitoramento_id}/ofertas/{anuncio_id}/historico",
         "/busca",
     ):
         assert caminho in spec["paths"], caminho
@@ -430,6 +444,38 @@ def test_alterar_com_entrada_invalida_e_422(
     assert r.status_code == 422, r.text
     assert trecho in r.text
     assert c.get(f"/monitoramentos/{mid}").json()["titulo"] == "Ficção"
+
+
+def test_alterar_e_atomico(
+    cliente: Cliente, conn: sqlite3.Connection, catalogo_livros: NovoLivros
+) -> None:
+    """D113 item 2: o CHECK que falha depois da troca de fontes desfaz também as fontes."""
+    c = cliente()
+    mon = c.post("/monitoramentos", json=_corpo()).json()
+    r = c.patch(
+        f"/monitoramentos/{mon['id']}",
+        json={"fontes": ["loja-a", "loja-b"], "frequencia_min": 1, "titulo": "Outro"},
+    )
+    assert r.status_code == 422 and "CHECK" in r.text
+    depois = c.get(f"/monitoramentos/{mon['id']}").json()
+    assert depois == mon  # fontes, título e atualizado_em intactos
+    assert not conn.in_transaction
+
+
+def test_alterar_referencias(cliente: Cliente, catalogo_livros: NovoLivros) -> None:
+    """D113 item 3: ``referencia_cidade`` e ``referencia_uf`` editáveis; ``null`` limpa."""
+    c = cliente()
+    mid = c.post("/monitoramentos", json=_corpo()).json()["id"]
+    r = c.patch(
+        f"/monitoramentos/{mid}", json={"referencia_cidade": "Santos", "referencia_uf": "SP"}
+    )
+    assert r.status_code == 200, r.text
+    assert (r.json()["referencia_cidade"], r.json()["referencia_uf"]) == ("Santos", "SP")
+    r = c.patch(f"/monitoramentos/{mid}", json={"referencia_uf": "sp"})
+    assert r.status_code == 422 and "CHECK" in r.text
+    assert c.get(f"/monitoramentos/{mid}").json()["referencia_uf"] == "SP"
+    r = c.patch(f"/monitoramentos/{mid}", json={"referencia_cidade": None, "referencia_uf": None})
+    assert (r.json()["referencia_cidade"], r.json()["referencia_uf"]) == (None, None)
 
 
 def test_listas_tem_teto_de_200(cliente: Cliente, catalogo_livros: NovoLivros) -> None:
@@ -644,6 +690,204 @@ def test_lista_de_ofertas_esconde_excluidos(
     assert [o["codigo_na_fonte"] for o in c.get(f"/monitoramentos/{mon}/ofertas").json()] == ["2"]
     com = c.get(f"/monitoramentos/{mon}/ofertas?incluir_excluidos=true").json()
     assert {o["codigo_na_fonte"]: o["excluido"] for o in com} == {"1": True, "2": False}
+
+
+def _anuncio(conn: sqlite3.Connection, codigo: str) -> int:
+    return int(
+        conn.execute("SELECT id FROM anuncio WHERE codigo_na_fonte = ?", (codigo,)).fetchone()[0]
+    )
+
+
+def _marca(conn: sqlite3.Connection, mon: int, anuncio: int) -> dict[str, Any] | None:
+    linha = conn.execute(
+        "SELECT favorito, favorito_em, excluido, excluido_em, motivo_exclusao FROM marca_anuncio"
+        " WHERE monitoramento_id = ? AND anuncio_id = ?",
+        (mon, anuncio),
+    ).fetchone()
+    return dict(linha) if linha is not None else None
+
+
+def test_favorito_por_monitoramento(
+    cliente: Cliente,
+    conn: sqlite3.Connection,
+    mon: int,
+    mon2: int,
+    rodar: Callable[..., ResumoVerificacao],
+    item: Callable[..., dict[str, Any]],
+) -> None:
+    rodar([item("1")], minutos=0)
+    a = _anuncio(conn, "1")
+    c = cliente()
+    url = f"/monitoramentos/{mon}/ofertas/{a}/favorito"
+    r = c.put(url, json={"favorito": True})
+    assert r.status_code == 204
+    assert _marca(conn, mon, a) == {
+        "favorito": 1,
+        "favorito_em": "2026-12-07T12:00:00Z",
+        "excluido": 0,
+        "excluido_em": None,
+        "motivo_exclusao": None,
+    }
+    assert c.get(f"/monitoramentos/{mon}/ofertas").json()[0]["favorito"] is True
+    assert c.put(url, json={"favorito": False}).status_code == 204
+    assert _marca(conn, mon, a) is None  # a linha só existe com marcação
+    # 404: monitoramento inexistente, oferta inexistente, oferta de outro monitoramento.
+    assert (
+        c.put(f"/monitoramentos/999/ofertas/{a}/favorito", json={"favorito": True}).status_code
+        == 404
+    )
+    assert (
+        c.put(f"/monitoramentos/{mon}/ofertas/999/favorito", json={"favorito": True}).status_code
+        == 404
+    )
+    assert (
+        c.put(f"/monitoramentos/{mon2}/ofertas/{a}/favorito", json={"favorito": True}).status_code
+        == 404
+    )
+    assert c.put(url, json={}).status_code == 422
+    assert cliente(token=False).put(url, json={"favorito": True}).status_code == 401
+    assert _marca(conn, mon, a) is None and _marca(conn, mon2, a) is None
+
+
+def test_exclusao_com_motivo(
+    cliente: Cliente,
+    conn: sqlite3.Connection,
+    mon: int,
+    rodar: Callable[..., ResumoVerificacao],
+    item: Callable[..., dict[str, Any]],
+) -> None:
+    rodar([item("1"), item("2")], minutos=0)
+    a = _anuncio(conn, "1")
+    c = cliente()
+    url = f"/monitoramentos/{mon}/ofertas/{a}/exclusao"
+    for corpo in (
+        {"excluido": True},
+        {"excluido": True, "motivo": None},
+        {"excluido": True, "motivo": "outro"},
+        {"motivo": "descartado"},
+    ):
+        r = c.put(url, json=corpo)
+        assert r.status_code == 422, corpo
+    assert _marca(conn, mon, a) is None
+    assert c.put(url, json={"excluido": True, "motivo": "descartado"}).status_code == 204
+    marca = _marca(conn, mon, a)
+    assert marca is not None
+    assert (marca["excluido"], marca["motivo_exclusao"]) == (1, "descartado")
+    assert [o["codigo_na_fonte"] for o in c.get(f"/monitoramentos/{mon}/ofertas").json()] == ["2"]
+    assert c.put(url, json={"excluido": False}).status_code == 204
+    assert _marca(conn, mon, a) is None
+    assert (
+        c.put(f"/monitoramentos/999/ofertas/{a}/exclusao", json={"excluido": False}).status_code
+        == 404
+    )
+    assert (
+        c.put(f"/monitoramentos/{mon}/ofertas/999/exclusao", json={"excluido": False}).status_code
+        == 404
+    )
+    assert (
+        cliente(token=False).put(url, json={"excluido": True, "motivo": "encerrado"}).status_code
+        == 401
+    )
+    assert _marca(conn, mon, a) is None
+
+
+def test_sumidos(
+    cliente: Cliente,
+    conn: sqlite3.Connection,
+    mon: int,
+    rodar: Callable[..., ResumoVerificacao],
+    item: Callable[..., dict[str, Any]],
+) -> None:
+    rodar([item("A"), item("B"), item("C")], minutos=0)
+    rodar([item("A"), item("C")], minutos=30)
+    for minutos in (60, 120, 180):
+        rodar([item("A")], minutos=minutos)
+    c = cliente()
+    # Padrão: opcoes.sumico_apos = 3 (D98).
+    r = c.get(f"/monitoramentos/{mon}/sumidos")
+    assert r.status_code == 200
+    assert [(s["codigo_na_fonte"], s["ausencias"]) for s in r.json()] == [("C", 3), ("B", 4)]
+    assert r.json()[0] == {
+        "anuncio_id": _anuncio(conn, "C"),
+        "fonte_slug": "olx-imoveis",
+        "codigo_na_fonte": "C",
+        "titulo": "Apartamento C",
+        "link": "https://sp.fixture.invalid/imoveis/C",
+        "ultima_vez": "2026-12-07T12:30:00Z",
+        "ausencias": 3,
+    }
+    assert [s["codigo_na_fonte"] for s in c.get(f"/monitoramentos/{mon}/sumidos?n=4").json()] == [
+        "B"
+    ]
+    pagina = c.get(f"/monitoramentos/{mon}/sumidos?limite=1&deslocamento=1").json()
+    assert [s["codigo_na_fonte"] for s in pagina] == ["B"]
+    assert c.get(f"/monitoramentos/{mon}/sumidos?n=0").status_code == 422
+    assert c.get(f"/monitoramentos/{mon}/sumidos?limite=201").status_code == 422
+    assert c.get("/monitoramentos/999/sumidos").status_code == 404
+    assert cliente(token=False).get(f"/monitoramentos/{mon}/sumidos").status_code == 401
+
+
+def test_eventos(
+    cliente: Cliente,
+    conn: sqlite3.Connection,
+    mon: int,
+    rodar: Callable[..., ResumoVerificacao],
+    item: Callable[..., dict[str, Any]],
+) -> None:
+    rodar([item("1")], minutos=0)  # baseline: sem eventos
+    rodar([item("1"), item("2")], minutos=10)
+    rodar([item("1", preco_aluguel_cent=250000), item("2"), item("3")], minutos=20)
+    c = cliente()
+    r = c.get(f"/monitoramentos/{mon}/eventos")
+    assert r.status_code == 200
+    eventos = r.json()
+    assert eventos == sorted(eventos, key=lambda e: (e["criado_em"], e["id"]), reverse=True)
+    tipos = {(e["tipo"], e["codigo_na_fonte"]) for e in eventos}
+    assert {("novo", "2"), ("novo", "3"), ("queda_preco", "1")} <= tipos
+    queda = next(e for e in eventos if e["tipo"] == "queda_preco")
+    assert queda["dados"]["para_cent"] == 250000 and queda["vista_em"] is None
+    assert "dados_json" not in queda
+    total = len(eventos)
+    assert len(c.get(f"/monitoramentos/{mon}/eventos?limite=1").json()) == 1
+    assert c.get(f"/monitoramentos/{mon}/eventos?limite=2&deslocamento=1").json() == eventos[1:3]
+    assert len(c.get(f"/monitoramentos/{mon}/eventos?so_nao_vistos=true").json()) == total
+    c.post(f"/monitoramentos/{mon}/eventos/vistos")
+    assert c.get(f"/monitoramentos/{mon}/eventos?so_nao_vistos=true").json() == []
+    assert all(e["vista_em"] for e in c.get(f"/monitoramentos/{mon}/eventos").json())
+    assert c.get("/monitoramentos/999/eventos").status_code == 404
+    assert c.get(f"/monitoramentos/{mon}/eventos?deslocamento=-1").status_code == 422
+    assert cliente(token=False).get(f"/monitoramentos/{mon}/eventos").status_code == 401
+
+
+def test_historico_de_preco(
+    cliente: Cliente,
+    conn: sqlite3.Connection,
+    mon: int,
+    mon2: int,
+    rodar: Callable[..., ResumoVerificacao],
+    item: Callable[..., dict[str, Any]],
+) -> None:
+    rodar([item("1")], minutos=0)
+    rodar([item("1", preco_aluguel_cent=280000)], minutos=10)
+    rodar([item("1", preco_aluguel_cent=280000, atributos={"iptu_cent": 12000})], minutos=20)
+    a = _anuncio(conn, "1")
+    c = cliente()
+    url = f"/monitoramentos/{mon}/ofertas/{a}/historico"
+    r = c.get(url)
+    assert r.status_code == 200
+    historico = r.json()
+    assert [(h["mudanca"], h["preco_aluguel_cent"], h["iptu_cent"]) for h in historico] == [
+        ("inicial", 300000, 10000),
+        ("preco", 280000, 10000),
+        ("custos", 280000, 12000),
+    ]
+    assert historico[-1]["substituida_em"] is None
+    assert historico[0]["substituida_em"] == "2026-12-07T12:10:00Z"
+    assert c.get(f"{url}?limite=1&deslocamento=2").json() == historico[2:]
+    assert c.get(f"/monitoramentos/999/ofertas/{a}/historico").status_code == 404
+    assert c.get(f"/monitoramentos/{mon}/ofertas/999/historico").status_code == 404
+    assert c.get(f"/monitoramentos/{mon2}/ofertas/{a}/historico").status_code == 404
+    assert cliente(token=False).get(url).status_code == 401
 
 
 # ---------------------------------------------------------------- modo do processo (servir)

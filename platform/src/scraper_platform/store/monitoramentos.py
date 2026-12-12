@@ -247,8 +247,15 @@ def atualizar_monitoramento(
     notificar: bool | Any = _SEM_VALOR,
     parametros: Mapping[str, Any] | Any = _SEM_VALOR,
     opcoes: OpcoesMonitoramento | Any = _SEM_VALOR,
+    referencia_cidade: str | None | Any = _SEM_VALOR,
+    referencia_uf: str | None | Any = _SEM_VALOR,
+    fontes: Sequence[str] | Any = _SEM_VALOR,
 ) -> None:
-    """Atualiza só os campos passados. Mudar ``parametros`` não apaga o histórico."""
+    """Atualiza só os campos passados. Mudar ``parametros`` não apaga o histórico.
+
+    ``fontes`` troca as fontes escolhidas (como ``definir_fontes``) na **mesma transação** dos
+    demais campos (D113 item 2): se o ``UPDATE`` falhar num ``CHECK``, as fontes não mudam.
+    """
     if estado is not _SEM_VALOR and estado not in ESTADOS_MONITORAMENTO:
         raise ValueError(f"estado inválido: {estado!r}")
     campos: dict[str, Any] = {}
@@ -266,15 +273,24 @@ def atualizar_monitoramento(
         campos["parametros_json"] = _parametros_json(parametros)
     if opcoes is not _SEM_VALOR:
         campos["opcoes_json"] = opcoes.como_json()
+    if referencia_cidade is not _SEM_VALOR:
+        campos["referencia_cidade"] = referencia_cidade
+    if referencia_uf is not _SEM_VALOR:
+        campos["referencia_uf"] = referencia_uf
     campos["atualizado_em"] = iso_z(agora)
     atribuicoes = ", ".join(f"{c} = ?" for c in campos)  # nomes fixos acima, nunca do usuário
     with transacao(conn):
-        cur = conn.execute(
+        existe = conn.execute(
+            "SELECT 1 FROM monitoramento WHERE id = ?", (monitoramento_id,)
+        ).fetchone()
+        if existe is None:
+            raise LookupError(f"monitoramento {monitoramento_id} não existe")
+        if fontes is not _SEM_VALOR:
+            _grava_fontes(conn, monitoramento_id, fontes)
+        conn.execute(
             f"UPDATE monitoramento SET {atribuicoes} WHERE id = ?",  # noqa: S608
             (*campos.values(), monitoramento_id),
         )
-        if cur.rowcount == 0:
-            raise LookupError(f"monitoramento {monitoramento_id} não existe")
 
 
 def excluir_monitoramento(conn: sqlite3.Connection, monitoramento_id: int) -> bool:

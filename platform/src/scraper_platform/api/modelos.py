@@ -81,6 +81,9 @@ class MonitoramentoAlteracao(_Fechado):
     parametros: dict[str, Any] | None = None
     opcoes: Opcoes | None = None
     fontes: list[str] | None = None
+    #: ``null`` limpa (D113 item 3).
+    referencia_cidade: str | None = None
+    referencia_uf: str | None = None
 
 
 class MonitoramentoSaida(BaseModel):
@@ -158,6 +161,65 @@ class VerificacaoSaida(BaseModel):
     reaparecidos: int
     estatisticas: dict[str, Any] | None
     erro: str | None
+
+
+class FavoritoEntrada(_Fechado):
+    """Favorito da oferta neste monitoramento (I9; dicionário 4.7)."""
+
+    favorito: bool
+
+
+class ExclusaoEntrada(_Fechado):
+    """Exclusão da oferta neste monitoramento (I9; dicionário 4.7, C5).
+
+    ``motivo`` é obrigatório ao excluir e ignorado ao desfazer (``marcar_exclusao``).
+    """
+
+    excluido: bool
+    motivo: Literal["encerrado", "descartado"] | None = None
+
+
+class SumidoSaida(BaseModel):
+    """Um anúncio sumido (D98): ausente em ``ausencias`` verificações completas."""
+
+    anuncio_id: int
+    fonte_slug: str
+    codigo_na_fonte: str
+    titulo: str
+    link: str
+    ultima_vez: str
+    ausencias: int
+
+
+class EventoSaida(BaseModel):
+    """Um evento do monitoramento (dicionário 4.8); ``dados`` é o ``dados_json`` já lido."""
+
+    id: int
+    tipo: str
+    dados: dict[str, Any] | None
+    criado_em: str
+    vista_em: str | None
+    notificado_em: str | None
+    verificacao_id: int
+    anuncio_id: int
+    codigo_na_fonte: str
+    titulo: str
+
+
+class HistoricoSaida(BaseModel):
+    """Um estado da oferta (``historico_ofertas``) e o que mudou em relação ao anterior."""
+
+    id: int
+    vigente_desde: str
+    visto_ate: str
+    substituida_em: str | None
+    preco_venda_cent: int | None
+    preco_aluguel_cent: int | None
+    condominio_cent: int | None
+    iptu_cent: int | None
+    total_mensal_cent: int | None
+    preco_anterior_fonte_cent: int | None
+    mudanca: Literal["inicial", "preco", "custos", "outro"]
 
 
 # ---------------------------------------------------------------- busca avulsa
