@@ -34,6 +34,16 @@ def _n(conn: sqlite3.Connection, tabela: str) -> int:
     return int(conn.execute(f"SELECT COUNT(*) FROM {tabela}").fetchone()[0])  # noqa: S608
 
 
+def _log(conn: sqlite3.Connection, fonte: str, *instantes: str) -> None:
+    """Linhas de ``requisicao_log`` como o ``HealthStore`` da plataforma as grava (D109)."""
+    for em in instantes:
+        conn.execute(
+            "INSERT INTO requisicao_log (em, fonte_id, status_http, tipo, tentativa)"
+            " VALUES (?, (SELECT id FROM fonte WHERE slug = ?), 200, 'ok', 1)",
+            (em, fonte),
+        )
+
+
 def _anuncio(conn: sqlite3.Connection, codigo: str) -> int:
     return int(
         conn.execute("SELECT id FROM anuncio WHERE codigo_na_fonte = ?", (codigo,)).fetchone()[0]
@@ -189,8 +199,8 @@ def test_apagar_verificacao_solta_a_oferta_e_apaga_o_evento_mas_presenca_sobrevi
 def test_apagar_fonte_sem_anuncios_leva_saude_e_log(
     conn: sqlite3.Connection, catalogo: dict[str, int], mon: int, rodar: Rodar
 ) -> None:
-    req = {"tipo": "ok", "tentativa": 1, "status_http": 200}
-    rodar([], minutos=0, fonte="outra-fonte", requisicoes=[req])
+    rodar([], minutos=0, fonte="outra-fonte")
+    _log(conn, "outra-fonte", iso_z(T0))
     assert _n(conn, "fonte_saude") == 1 and _n(conn, "requisicao_log") == 1
     conn.execute("DELETE FROM fonte WHERE slug = 'outra-fonte'")
     assert _n(conn, "fonte_saude") == 0 and _n(conn, "requisicao_log") == 0
@@ -251,18 +261,8 @@ def test_retencao_de_eventos_so_apaga_vistos_antigos(
     assert reter_eventos_vistos(conn, agora=T0) == 0
 
 
-def test_retencao_do_log_de_requisicoes(conn: sqlite3.Connection, mon: int, rodar: Rodar) -> None:
-    base = {"tipo": "ok", "tentativa": 1, "status_http": 200}
-    rodar(
-        [],
-        minutos=0,
-        requisicoes=[
-            {**base, "em": _dias_atras(40)},
-            {**base, "em": _dias_atras(31)},
-            {**base, "em": _dias_atras(29)},
-            base,
-        ],
-    )
+def test_retencao_do_log_de_requisicoes(conn: sqlite3.Connection, mon: int) -> None:
+    _log(conn, "olx-imoveis", _dias_atras(40), _dias_atras(31), _dias_atras(29), iso_z(T0))
     assert reter_requisicao_log(conn, agora=T0) == 2
     assert _n(conn, "requisicao_log") == 2
 

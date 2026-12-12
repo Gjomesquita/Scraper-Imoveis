@@ -9,6 +9,9 @@ dependencies = [
     "scraper-engine",
 ]
 
+[project.scripts]
+scraper-platform = "scraper_platform.cli:main"
+
 [tool.uv.sources]
 scraper-engine = { workspace = true }
 

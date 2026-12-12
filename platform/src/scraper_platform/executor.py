@@ -8,8 +8,10 @@ Fluxo de ``executar_monitoramento``:
 2. ``iniciar_verificacao`` (a linha nasce com ``finalizada_em`` nulo, D103 item 3);
 3. valida de novo os ``parametros_json`` com o modelo da vertical (``valida_params``, D77) e
    confere os hashes da spec e do ``vertical.yaml`` contra o catálogo (D105 item 3);
-4. roda ``executar_fonte`` do motor em cada fonte, uma depois da outra (a mesma fonte nunca roda
-   em paralelo consigo mesma; o paralelismo entre fontes fica para a S7);
+4. roda ``executar_fonte`` do motor em cada fonte, uma depois da outra (D107 item 5), com o
+   ``HealthStore`` da plataforma (D106): o espaçamento e o disjuntor vêm do banco e cada
+   requisição vai para ``requisicao_log`` na hora (D109). Disjuntor aberto não é exceção: o motor
+   devolve ``skipped_breaker`` e a verificação é gravada ``pulada`` (D108 item 4);
 5. converte cada ``RunResult`` em ``ResultadoFonte`` e chama ``registrar_verificacao``.
 
 Erro inesperado em qualquer passo depois do 2 (parâmetro inválido, spec ou catálogo
@@ -30,10 +32,13 @@ import asyncio
 import sqlite3
 from collections.abc import Callable, Mapping
 from datetime import datetime
+from random import Random
 from typing import Any
 
 from scraper_engine import (
     Fetcher,
+    HealthStore,
+    Relogio,
     RunResult,
     VerticalRegistrada,
     descobrir_vertical,
@@ -54,6 +59,7 @@ from scraper_platform.store import (
     obter_monitoramento,
     registrar_verificacao,
 )
+from scraper_platform.store.saude import SqliteHealthStore
 from scraper_platform.tempo import agora_utc
 
 __all__ = [
@@ -112,6 +118,9 @@ async def executar_monitoramento_async(
     vertical: VerticalRegistrada | None = None,
     clock: Callable[[], datetime] | None = None,
     max_pages: int | None = None,
+    relogio: Relogio | None = None,
+    rng: Random | None = None,
+    store: HealthStore | None = None,
 ) -> ResumoVerificacao:
     """Roda o monitoramento e grava a verificação (ver o docstring do módulo).
 
@@ -120,11 +129,17 @@ async def executar_monitoramento_async(
     ``fetcher_por_fonte`` (slug -> ``Fetcher``) tem precedência sobre ``fetcher``; sem nenhum
     dos dois, o motor cria o ``CurlCffiFetcher`` da spec (rede real). Sem ``vertical``, ela é
     descoberta pelo entry point (D55). ``max_pages`` sobrescreve o teto da spec.
+
+    ``relogio``, ``rng`` e ``store`` vão ao motor (D106 item 7). Sem ``store``, um
+    ``SqliteHealthStore`` novo sobre ``conn`` (o estado de saúde e o ``requisicao_log`` ficam no
+    banco); o agendador passa o seu, compartilhado entre os monitoramentos do laço (D107).
     """
     mon = obter_monitoramento(conn, monitoramento_id)
     if mon is None:
         raise LookupError(f"monitoramento {monitoramento_id} não existe")
-    relogio = clock if clock is not None else agora_utc
+    fim_de = clock if clock is not None else agora_utc
+    if store is None:
+        store = SqliteHealthStore(conn, agora=relogio.agora if relogio is not None else None)
     # D105 item 5: sem fonte ativa, nada é gravado (o agendador não enche o banco de `falha`).
     slugs = fontes_do_monitoramento(conn, monitoramento_id)
     linhas = {
@@ -169,11 +184,14 @@ async def executar_monitoramento_async(
                 fetcher=(fetcher_por_fonte or {}).get(slug, fetcher),
                 clock=clock,
                 max_pages=max_pages,
+                relogio=relogio,
+                rng=rng,
+                store=store,
             )
             resultados.append(resultado_da_run(slug, schema.vertical, run))
     except BaseException as exc:
         falhar_verificacao(
-            conn, verificacao_id, f"{type(exc).__name__}: {exc}", agora=max(relogio(), agora)
+            conn, verificacao_id, f"{type(exc).__name__}: {exc}", agora=max(fim_de(), agora)
         )
         raise
     return registrar_verificacao(
@@ -183,7 +201,7 @@ async def executar_monitoramento_async(
         origem=origem,
         agora=agora,
         verificacao_id=verificacao_id,
-        finalizada_em=max(relogio(), agora),
+        finalizada_em=max(fim_de(), agora),
     )
 
 
@@ -198,6 +216,9 @@ def executar_monitoramento(
     vertical: VerticalRegistrada | None = None,
     clock: Callable[[], datetime] | None = None,
     max_pages: int | None = None,
+    relogio: Relogio | None = None,
+    rng: Random | None = None,
+    store: HealthStore | None = None,
 ) -> ResumoVerificacao:
     """Invólucro síncrono de ``executar_monitoramento_async`` (``asyncio.run``)."""
     return asyncio.run(
@@ -211,5 +232,8 @@ def executar_monitoramento(
             vertical=vertical,
             clock=clock,
             max_pages=max_pages,
+            relogio=relogio,
+            rng=rng,
+            store=store,
         )
     )
