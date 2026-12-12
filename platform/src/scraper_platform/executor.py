@@ -38,6 +38,7 @@ from typing import Any
 from scraper_engine import (
     Fetcher,
     HealthStore,
+    ParamsError,
     Relogio,
     RunResult,
     VerticalRegistrada,
@@ -45,6 +46,8 @@ from scraper_engine import (
     executar_fonte,
     load_spec,
     load_vertical,
+    prepara_buscas,
+    requisicoes_previstas,
     valida_params,
 )
 
@@ -68,6 +71,7 @@ __all__ = [
     "FonteForaDaVerticalError",
     "SemFonteAtivaError",
     "VerticalForaDoCatalogoError",
+    "confere_orcamento",
     "encerrar_verificacoes_orfas",
     "executar_busca_avulsa_async",
     "executar_monitoramento",
@@ -90,6 +94,35 @@ class CatalogoDesatualizadoError(ExecucaoError):
     Rodar assim gravaria o hash antigo (e a contagem de sumiço, D98, ficaria errada): rode
     ``sincronizar_catalogo_da_vertical`` antes.
     """
+
+
+def confere_orcamento(
+    registro: VerticalRegistrada, parametros: Mapping[str, Any], fontes: Sequence[str] = ()
+) -> None:
+    """D120 item 5: recusa os parâmetros cujas buscas x páginas passam do orçamento da fonte.
+
+    Para cada spec da vertical (as de ``fontes``, por slug; vazio = todas, ativas ou não), monta
+    as buscas como a execução (``prepara_buscas``, com ``params_da_busca``) e compara
+    ``requisicoes_previstas`` (buscas x ``pagination.max_pages`` da spec) com
+    ``fetch.rate_limit.max_requests_per_run``. Acima do teto levanta ``ParamsError`` (422 na
+    API); assim nenhuma execução agendada nasce condenada a ser parcial. A vertical sem
+    ``pasta_specs`` e a spec sem ``search`` não são conferidas.
+    """
+    if registro.pasta_specs is None:
+        return
+    for arquivo in registro.fontes:
+        spec = load_spec(registro.pasta_specs / arquivo)
+        if (fontes and spec.source not in fontes) or spec.search is None:
+            continue
+        _, buscas = prepara_buscas(spec, parametros, registro)
+        previstas = requisicoes_previstas(spec, len(buscas))
+        teto = spec.fetch.rate_limit.max_requests_per_run
+        if previstas > teto:
+            raise ParamsError(
+                f"a fonte {spec.source!r} faria {len(buscas)} busca(s) e até {previstas} "
+                f"requisições por execução, acima do teto de {teto} (D120): divida em mais de "
+                "um monitoramento (menos cidades de UFs diferentes ou menos tipos em cada)"
+            )
 
 
 def resultado_da_run(slug: str, vertical_slug: str, run: RunResult) -> ResultadoFonte:

@@ -2,8 +2,9 @@
 verificações e busca avulsa.
 
 Códigos comuns: 401 sem token (middleware, D112 item 2), 404 recurso inexistente, 422 entrada
-inválida (modelo, parâmetros da vertical ou ``CHECK`` do banco, D112 item 8), 503 quando a rota
-precisa do agendador e ele não está ligado neste processo (D111 itens 3 e 4).
+inválida (modelo, parâmetros da vertical ou ``CHECK`` do banco, D112 item 8; parâmetros que
+passam do orçamento por execução da fonte, D120 item 5), 503 quando a rota precisa do agendador
+e ele não está ligado neste processo (D111 itens 3 e 4).
 
 Toda rota que cria, altera ou apaga monitoramento chama ``Agendador.reconciliar`` logo depois
 da escrita quando o agendador está neste processo (D111 item 2).
@@ -11,6 +12,7 @@ da escrita quando o agendador está neste processo (D111 item 2).
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
@@ -43,7 +45,11 @@ from scraper_platform.api.modelos import (
     VerticalSaida,
 )
 from scraper_platform.api.recursos import Recursos, recursos
-from scraper_platform.executor import CatalogoDesatualizadoError, SemFonteAtivaError
+from scraper_platform.executor import (
+    CatalogoDesatualizadoError,
+    SemFonteAtivaError,
+    confere_orcamento,
+)
 from scraper_platform.store import (
     Monitoramento,
     NovoMonitoramento,
@@ -148,15 +154,22 @@ def _obter(rec: Recursos, monitoramento_id: int) -> Monitoramento:
     return mon
 
 
-def _valida_parametros(rec: Recursos, vertical: str, parametros: dict[str, Any]) -> dict[str, Any]:
-    """Validação da vertical (D77, D112 item 8); ``ParamsError`` vira 422 no ``app``."""
+def _valida_parametros(
+    rec: Recursos, vertical: str, parametros: dict[str, Any], fontes: Sequence[str] = ()
+) -> dict[str, Any]:
+    """Validação da vertical (D77, D112 item 8) e do orçamento por execução das ``fontes``
+    (vazio = todas da vertical, D120 item 5); ``ParamsError`` vira 422 no ``app``."""
     try:
         registro = rec.resolver_vertical(vertical)
     except VerticalError as exc:
         raise HTTPException(422, str(exc)) from exc
-    if registro.modelo_params is None:
-        return dict(parametros)
-    return valida_params(registro.modelo_params, parametros)
+    validados = (
+        dict(parametros)
+        if registro.modelo_params is None
+        else valida_params(registro.modelo_params, parametros)
+    )
+    confere_orcamento(registro, validados, fontes)
+    return validados
 
 
 def _opcoes(atual: OpcoesMonitoramento, novas: dict[str, Any] | None) -> OpcoesMonitoramento:
@@ -189,7 +202,7 @@ async def listar_monitoramentos_(
 
 @monitoramentos.post("", status_code=201)
 async def criar(entrada: MonitoramentoEntrada, rec: Rec) -> MonitoramentoSaida:
-    parametros = _valida_parametros(rec, entrada.vertical, entrada.parametros)
+    parametros = _valida_parametros(rec, entrada.vertical, entrada.parametros, entrada.fontes)
     novo = NovoMonitoramento(
         vertical_slug=entrada.vertical,
         titulo=entrada.titulo,
@@ -241,7 +254,11 @@ async def alterar(
         if nome in enviados
     }
     if "parametros" in enviados:
-        campos["parametros"] = _valida_parametros(rec, mon.vertical_slug, enviados["parametros"])
+        # D120 item 5: o orçamento vale para as fontes enviadas junto ou, sem elas, as atuais.
+        fontes = enviados.get("fontes", fontes_escolhidas(rec.conn, monitoramento_id))
+        campos["parametros"] = _valida_parametros(
+            rec, mon.vertical_slug, enviados["parametros"], fontes
+        )
     if "opcoes" in enviados:
         campos["opcoes"] = _opcoes(mon.opcoes, enviados["opcoes"])
     try:
@@ -449,6 +466,7 @@ async def buscar(entrada: BuscaEntrada, rec: Rec) -> BuscaSaida:
     sem fonte ativa ou com o catálogo desatualizado; 503 sem agendador neste processo.
     """
     agendador = _agendador(rec, "a busca avulsa")
+    _valida_parametros(rec, entrada.vertical, entrada.parametros, entrada.fontes)
     try:
         resultados = await agendador.busca_avulsa(
             entrada.vertical, entrada.parametros, entrada.fontes

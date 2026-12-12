@@ -36,6 +36,18 @@ _PAGE_INDEX = re.compile(rb'pageIndex\\":\d+')
 OLX = "https://www.olx.com.br/imoveis"
 
 
+def cidades_de(*casos: str) -> list[dict[str, str]]:
+    """``cidades`` (D120 item 1) com todos os pares (UF, cidade) do golden das fixtures: a
+    busca não descarta nenhum item por cidade."""
+    pares: dict[tuple[str, str], None] = {}
+    for caso in casos:
+        golden = FIXTURES / caso / "expected_imoveis.jsonl"
+        for linha in golden.read_text(encoding="utf-8").splitlines():
+            item = json.loads(linha)
+            pares[(item["uf"], item["cidade"])] = None
+    return [{"uf": uf, "nome": nome} for uf, nome in pares]
+
+
 class RelogioFalso:
     def __init__(self) -> None:
         self.t = 1_800_000_000.0
@@ -108,7 +120,7 @@ def test_params_montam_a_busca_paginam_e_filtram() -> None:
     }
     params = {
         "finalidade": "aluguel",
-        "uf": "SP",
+        "cidades": cidades_de("aluguel_pagina_completa", "preco_anterior", "condominio_zero"),
         "tipos": ["apartamento"],
         "preco_min_cent": 150000,
         "preco_max_cent": 400000,
@@ -134,7 +146,11 @@ def test_max_pages_e_duas_buscas_por_tipo() -> None:
         f"{apto}?o=2": "venda_valor_alto",
         casa: "venda_valor_alto",
     }
-    params = {"finalidade": "venda", "uf": "sp", "tipos": ["apartamento", "casa"]}
+    params = {
+        "finalidade": "venda",
+        "cidades": cidades_de("venda_pagina_completa", "venda_valor_alto"),
+        "tipos": ["apartamento", "casa"],
+    }
     codigo, itens, stats, fetcher = scrape(params, paginas, "--max-pages", "2")
     assert codigo == 0
     assert fetcher.calls == [apto, f"{apto}?o=2", casa]
@@ -149,7 +165,11 @@ def test_max_pages_e_duas_buscas_por_tipo() -> None:
 def test_lancamentos_injetados_nao_saem_na_busca() -> None:
     """D87: a página real com os 7 lançamentos injetados devolve só os 43 aluguéis."""
     url = f"{OLX}/aluguel/apartamentos/estado-sp"
-    params = {"finalidade": "aluguel", "uf": "SP", "tipos": ["apartamento"]}
+    params = {
+        "finalidade": "aluguel",
+        "cidades": cidades_de("lancamento_injetado_aluguel"),
+        "tipos": ["apartamento"],
+    }
     codigo, itens, stats, _ = scrape(
         params, {url: "lancamento_injetado_aluguel"}, "--max-pages", "1"
     )
@@ -176,7 +196,8 @@ def test_teto_de_pagina_encerra_a_busca() -> None:
     """D91: a página 2 servida com ``pageIndex`` 100 encerra a busca sem ser aproveitada."""
     url = f"{OLX}/aluguel/estado-sp"
     paginas = {url: "aluguel_pagina_completa", f"{url}?o=2": "teto_de_pagina"}
-    codigo, itens, stats, fetcher = scrape({"finalidade": "aluguel", "uf": "SP"}, paginas)
+    params = {"finalidade": "aluguel", "cidades": cidades_de("aluguel_pagina_completa")}
+    codigo, itens, stats, fetcher = scrape(params, paginas)
     assert codigo == 0
     assert fetcher.calls == [url, f"{url}?o=2"]
     assert stats["avisos"] == {"pagina_diferente_da_pedida": 1}
@@ -198,7 +219,11 @@ def test_terreno_por_params_monta_o_caminho_proprio() -> None:
     """D92 + D94: ``--params`` com terreno pede /imoveis/terrenos/estado-sp (sem o segmento da
     finalidade) e os itens saem como venda; com apartamento junto, uma busca por tipo (D80)."""
     terrenos = f"{OLX}/terrenos/estado-sp"
-    params = {"finalidade": "venda", "uf": "SP", "tipos": ["terreno"]}
+    params: dict[str, Any] = {
+        "finalidade": "venda",
+        "cidades": cidades_de("terrenos_pagina_completa"),
+        "tipos": ["terreno"],
+    }
     codigo, itens, stats, fetcher = scrape(
         params, {terrenos: "terrenos_pagina_completa"}, "--max-pages", "1"
     )

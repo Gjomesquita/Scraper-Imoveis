@@ -57,6 +57,18 @@ T0 = datetime(2026, 12, 7, 12, 0, 0, tzinfo=UTC)
 _PAGE_INDEX = re.compile(rb'pageIndex\\":\d+')
 
 
+def cidades_de(*casos: str) -> list[dict[str, str]]:
+    """``cidades`` (D120 item 1) com todos os pares (UF, cidade) do golden das fixtures: a
+    busca não descarta nenhum item por cidade."""
+    pares: dict[tuple[str, str], None] = {}
+    for caso in casos:
+        golden = FIXTURES / caso / "expected_imoveis.jsonl"
+        for linha in golden.read_text(encoding="utf-8").splitlines():
+            item = json.loads(linha)
+            pares[(item["uf"], item["cidade"])] = None
+    return [{"uf": uf, "nome": nome} for uf, nome in pares]
+
+
 @pytest.fixture(autouse=True)
 def _sem_rede(monkeypatch: pytest.MonkeyPatch) -> None:
     """Salvaguarda do ``engine/tests/conftest.py``: nenhuma sessão HTTP real."""
@@ -102,7 +114,9 @@ def conn(tmp_path: Path) -> Iterator[sqlite3.Connection]:
 @pytest.fixture
 def mon(conn: sqlite3.Connection) -> int:
     sincronizar_catalogo_da_vertical(conn, "imoveis", agora=T0)
-    params = valida_params(ParamsImoveis, {"finalidade": "aluguel", "uf": "SP"})
+    params = valida_params(
+        ParamsImoveis, {"finalidade": "aluguel", "cidades": cidades_de("slot_sem_listid")}
+    )
     return criar_monitoramento(
         conn,
         NovoMonitoramento(
@@ -302,7 +316,7 @@ def test_parametros_invalidos_sao_recusados_antes_da_rede(
     # `parametros_json` não validado pelo modelo (gravado por fora, ou de uma versão antiga).
     conn.execute(
         "UPDATE monitoramento SET parametros_json = ? WHERE id = ?",
-        (json.dumps({"finalidade": "aluguel", "uf": "XX"}), mon),
+        (json.dumps({"finalidade": "aluguel", "cidades": [{"uf": "XX", "nome": "X"}]}), mon),
     )
     fetcher = FakeFetcher({URL: PAGINA_1})
     with pytest.raises(ParamsError, match="27 UFs"):

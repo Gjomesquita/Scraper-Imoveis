@@ -7,11 +7,13 @@ exclude_none=True)``) alimenta o ``search`` da spec e os pós-processadores
 spec; os termos da fonte (``imoveis/venda``, ``estado-sp``, ``ps``, ``pe``, ``o``) ficam só na
 spec (D78).
 
-Na S5b (D79) a URL leva finalidade, tipo (apartamento e casa), UF e faixa de preço; ``cidades``
-(D119: lista de municípios da UF), ``bairros``, ``quartos_min``, ``area_min_m2`` e ``vagas_min``
-são filtros depois da extração (``postprocess.py``). Pedir ``comercial`` é erro de uso (D79,
-D92) e ``outro`` também (D85). ``terreno`` é aceito só com ``finalidade: venda`` (D92: terreno
-é sempre venda).
+Na S5b (D79) a URL leva finalidade, tipo (apartamento e casa), UF e faixa de preço; ``bairros``,
+``quartos_min``, ``area_min_m2`` e ``vagas_min`` são filtros depois da extração
+(``postprocess.py``). ``cidades`` (D120 item 1) é a lista obrigatória de municípios, cada um com
+a sua UF, de qualquer UF: as UFs distintas vão para a URL (uma busca por tipo e UF,
+``params_da_busca``, D120 item 3) e o par (UF, cidade) é filtrado depois da extração (D120
+item 2). Pedir ``comercial`` é erro de uso (D79, D92) e ``outro`` também (D85). ``terreno`` é
+aceito só com ``finalidade: venda`` (D92: terreno é sempre venda).
 
 Dicas de interface (D114 item 3)
 --------------------------------
@@ -31,9 +33,11 @@ a validação: o servidor continua recusando com 422 o que este modelo recusa. F
     a mostra sempre e, ao marcá-la, ajusta as propriedades citadas (D119 item 4);
   - ``unidade``: só ``"centavos"`` por ora: o valor é inteiro em centavos; a interface mostra e
     recebe reais e envia ``reais × 100``;
-  - ``widget``: só ``"municipio"`` por ora: escolha de município do Brasil, filtrada pela UF
-    da propriedade nomeada em ``uf_campo``; em propriedade ``array``, escolha múltipla (D119
-    item 3). Sem ``widget``, a interface escolhe pelo tipo do schema e por ``opcoes``.
+  - ``widget``: só ``"municipio"`` por ora: escolha de município do Brasil. Numa propriedade
+    simples, filtrada pela UF da propriedade nomeada em ``uf_campo`` (D116); numa propriedade
+    ``array`` de objetos ``{uf, nome}``, sem ``uf_campo``, escolha múltipla de municípios de
+    qualquer UF, com uma UF auxiliar do próprio widget que não é enviada (D120 item 6). Sem
+    ``widget``, a interface escolhe pelo tipo do schema e por ``opcoes``.
 
 Exemplo (propriedade ``tipos``)::
 
@@ -46,7 +50,8 @@ Exemplo (propriedade ``tipos``)::
 from __future__ import annotations
 
 import re
-from typing import Annotated, Literal
+from collections.abc import Mapping
+from typing import Annotated, Any, Literal
 
 from pydantic import (
     BaseModel,
@@ -58,6 +63,8 @@ from pydantic import (
     model_validator,
 )
 from pydantic.json_schema import JsonDict
+
+from scraper_imoveis.postprocess import normalizar_nome
 
 #: Valores de ``finalidade``: os mesmos do item (D32). Na interface, ``venda`` pode ser "Compra".
 Finalidade = Literal["venda", "aluguel"]
@@ -112,8 +119,33 @@ _OPCOES_TIPOS: list[JsonValue] = [
     for t in TIPOS_ACEITOS
 ]
 _OPCOES_FINALIDADE: list[JsonValue] = [_opcao(f, r) for f, r in ROTULO_FINALIDADE.items()]
-_OPCOES_UF: list[JsonValue] = [_opcao(uf, uf) for uf in sorted(UFS)]
 _CENTAVOS = _ui(unidade="centavos")
+
+
+def _valida_uf(valor: object) -> object:
+    """D77/D23: duas letras; guardada em maiúsculas, como a coluna ``uf`` (dicionário)."""
+    if not isinstance(valor, str):
+        return valor
+    uf = valor.strip().upper()
+    if not _UF.match(uf):
+        raise ValueError(f"uf deve ter duas letras (ex.: SP), recebeu {valor!r}")
+    if uf not in UFS:
+        raise ValueError(f"uf {uf!r} não é uma das 27 UFs do Brasil")
+    return uf
+
+
+class Cidade(BaseModel):
+    """Um município da busca com a sua UF (D120 item 1). Chaves desconhecidas são erro."""
+
+    model_config = ConfigDict(extra="forbid", title="Cidade")
+
+    uf: str = Field(title="UF")
+    nome: Nome = Field(title="Município")
+
+    @field_validator("uf", mode="before")
+    @classmethod
+    def _uf_duas_letras(cls, valor: object) -> object:
+        return _valida_uf(valor)
 
 
 class ParamsImoveis(BaseModel):
@@ -124,17 +156,17 @@ class ParamsImoveis(BaseModel):
     finalidade: Finalidade = Field(
         title="Finalidade", json_schema_extra=_ui(opcoes=_OPCOES_FINALIDADE)
     )
-    uf: str = Field(title="UF", json_schema_extra=_ui(opcoes=_OPCOES_UF))
     tipos: list[TipoImovel] = Field(
         default_factory=list,
         title="Tipos de imóvel",
         json_schema_extra=_ui(opcoes=_OPCOES_TIPOS),
     )
-    #: D119: municípios da UF; a oferta passa se a cidade dela, normalizada, está na lista (D50).
-    cidades: list[Nome] = Field(
-        default_factory=list,
+    #: D120 item 1: municípios de qualquer UF, ao menos um; a oferta passa se o par (UF,
+    #: cidade normalizada) dela está na lista (D120 item 2).
+    cidades: list[Cidade] = Field(
+        min_length=1,
         title="Cidades",
-        json_schema_extra=_ui(widget="municipio", uf_campo="uf"),
+        json_schema_extra=_ui(widget="municipio"),
     )
     bairros: list[Nome] = Field(default_factory=list, title="Bairros")
     preco_min_cent: Centavos | None = Field(
@@ -149,18 +181,17 @@ class ParamsImoveis(BaseModel):
     )
     vagas_min: Contagem | None = Field(default=None, title="Vagas (mínimo)")
 
-    @field_validator("uf", mode="before")
+    @field_validator("cidades")
     @classmethod
-    def _uf_duas_letras(cls, valor: object) -> object:
-        """D77/D23: duas letras; guardada em maiúsculas, como a coluna ``uf`` (dicionário)."""
-        if not isinstance(valor, str):
-            return valor
-        uf = valor.strip().upper()
-        if not _UF.match(uf):
-            raise ValueError(f"uf deve ter duas letras (ex.: SP), recebeu {valor!r}")
-        if uf not in UFS:
-            raise ValueError(f"uf {uf!r} não é uma das 27 UFs do Brasil")
-        return uf
+    def _cidades_sem_repeticao(cls, cidades: list[Cidade]) -> list[Cidade]:
+        """D120 item 1: o mesmo par (UF, nome normalizado) não se repete."""
+        vistos: set[tuple[str, str]] = set()
+        for c in cidades:
+            par = (c.uf, normalizar_nome(c.nome))
+            if par in vistos:
+                raise ValueError(f"cidade repetida: {c.nome} ({c.uf})")
+            vistos.add(par)
+        return cidades
 
     @field_validator("tipos")
     @classmethod
@@ -194,3 +225,13 @@ class ParamsImoveis(BaseModel):
         if mn is not None and mx is not None and mn > mx:
             raise ValueError(f"preco_min_cent ({mn}) maior que preco_max_cent ({mx})")
         return self
+
+
+def params_da_busca(params: Mapping[str, Any]) -> dict[str, Any]:
+    """Parâmetros validados -> parâmetros das URLs (D120 item 3, ``params_da_busca``).
+
+    Acrescenta ``uf``: a lista das UFs distintas de ``cidades``, na ordem da primeira aparição.
+    A spec da OLX faz uma busca por tipo e UF (``expand: [tipos, uf]``).
+    """
+    ufs = list(dict.fromkeys(str(c["uf"]) for c in params.get("cidades", [])))
+    return {**params, "uf": ufs}

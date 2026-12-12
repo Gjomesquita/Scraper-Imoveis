@@ -96,7 +96,11 @@ def mon(conn: sqlite3.Connection, catalogo: dict[str, int]) -> int:
             vertical_slug="imoveis",
             titulo="Aluguel em Santos",
             frequencia_min=60,
-            parametros={"cidade": "Santos", "bairro": None},
+            parametros={
+                "finalidade": "aluguel",
+                "cidades": [{"uf": "SP", "nome": "Santos"}],
+                "quartos_min": None,
+            },
         ),
         agora=T0,
     )
@@ -110,7 +114,7 @@ def mon2(conn: sqlite3.Connection, catalogo: dict[str, int]) -> int:
             vertical_slug="imoveis",
             titulo="Venda em Santos",
             frequencia_min=60,
-            parametros={"cidade": "Santos"},
+            parametros={"finalidade": "venda", "cidades": [{"uf": "SP", "nome": "Santos"}]},
         ),
         agora=T0,
     )

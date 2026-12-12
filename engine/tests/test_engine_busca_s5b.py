@@ -23,6 +23,8 @@ from scraper_engine import (
     VerticalRegistrada,
     descobrir_vertical,
     monta_buscas,
+    prepara_buscas,
+    requisicoes_previstas,
     valida_params,
 )
 from scraper_engine.busca import BuscaMontada, orcamento_apertado
@@ -301,6 +303,125 @@ def test_caminho_proprio_invalido_na_carga(search: dict[str, Any], trecho: str) 
 def test_expand_paths_com_lista_vazia_e_recusado() -> None:
     with pytest.raises(SpecError, match="lista de segmentos vazia"):
         spec_com_caminhos(expand_paths={"formatos": {"digital": []}})
+
+
+# ---------------------------------------------------------------- expand com lista (D120)
+
+#: Duas listas no ``expand``: formato e região; ``digital`` tem caminho próprio (D94).
+BLOCO_PRODUTO: dict[str, Any] = {
+    **BLOCOS["search"],
+    "path": ["{genero}", "{formatos}", "r-{regioes}"],
+    "expand": ["formatos", "regioes"],
+    "expand_paths": {"formatos": {"digital": ["ebooks", "r-{regioes}"]}},
+}
+
+
+def spec_produto(**search: Any) -> SourceSpec:
+    return spec_busca(search={**json.loads(json.dumps(BLOCO_PRODUTO)), **search})
+
+
+def test_expand_com_lista_e_o_produto_na_ordem_dada() -> None:
+    """D120 item 3: uma busca por combinação; o primeiro nome varia por último."""
+    spec = spec_produto()
+    assert spec.search is not None
+    assert spec.search.nomes_expand() == ["formatos", "regioes"]
+    params = {"genero": "ficcao", "formatos": ["brochura", "digital"], "regioes": ["sul", "norte"]}
+    assert [b.url for b in monta_buscas(spec, params)] == [
+        f"{BRO}/r-sul",
+        f"{BRO}/r-norte",
+        f"{BASE}/ebooks/r-sul",
+        f"{BASE}/ebooks/r-norte",
+    ]
+    # Com a ordem trocada no expand, a região varia por último.
+    trocada = spec_produto(expand=["regioes", "formatos"])
+    assert [b.url for b in monta_buscas(trocada, params)] == [
+        f"{BRO}/r-sul",
+        f"{BASE}/ebooks/r-sul",
+        f"{BRO}/r-norte",
+        f"{BASE}/ebooks/r-norte",
+    ]
+
+
+def test_expand_com_lista_sem_repeticao_e_lista_vazia_nao_multiplica() -> None:
+    spec = spec_produto()
+    params = {"genero": "ficcao", "formatos": ["brochura", "brochura"], "regioes": ["sul", "sul"]}
+    assert [b.url for b in monta_buscas(spec, params)] == [f"{BRO}/r-sul"]
+    sem_formato = {"genero": "ficcao", "formatos": [], "regioes": ["sul", "norte"]}
+    assert [b.url for b in monta_buscas(spec, sem_formato)] == [f"{FIC}/r-sul", f"{FIC}/r-norte"]
+    assert [b.url for b in monta_buscas(spec, {"genero": "ficcao"})] == [FIC]
+    with pytest.raises(ParamsError, match="'regioes' deve ser uma lista"):
+        monta_buscas(spec, {"genero": "ficcao", "regioes": "sul"})
+
+
+def test_expand_com_um_nome_na_lista_vale_o_mesmo_que_o_nome() -> None:
+    params = {"genero": "ficcao", "formatos": ["brochura", "capa_dura"]}
+    lista = spec_busca(search={**BLOCOS["search"], "expand": ["formatos"]})
+    assert [b.url for b in monta_buscas(lista, params)] == [
+        b.url for b in monta_buscas(spec_busca(), params)
+    ]
+
+
+@pytest.mark.parametrize(
+    ("search", "trecho"),
+    [
+        (
+            {"expand_paths": {"formatos": {"digital": ["ebooks"]}, "regioes": {"sul": ["sul"]}}},
+            "no máximo um dos parâmetros de expand",
+        ),
+        ({"expand": []}, "expand com lista vazia"),
+        ({"expand": ["formatos", "regioes", "formatos"]}, "repetido: formatos"),
+        ({"expand": ["formatos", "regioes", "idioma"]}, "expand 'idioma' não aparece em path"),
+        ({"expand": ["regioes"]}, "não são o de expand: formatos"),
+    ],
+)
+def test_expand_com_lista_invalido_na_carga(search: dict[str, Any], trecho: str) -> None:
+    with pytest.raises(SpecError, match=trecho):
+        spec_produto(**search)
+
+
+class ParamsDoProduto(BaseModel):
+    genero: str
+    formatos: list[str] = []
+    cidades: list[dict[str, str]]
+
+
+def _regioes(params: Any) -> dict[str, Any]:
+    """``params_da_busca`` de brinquedo: deriva ``regioes`` de ``cidades`` e mexe na entrada."""
+    regioes = list(dict.fromkeys(c["regiao"] for c in params["cidades"]))
+    params["cidades"].append({"regiao": "intrusa"})  # não pode vazar para os validados
+    return {**params, "regioes": regioes}
+
+
+def test_params_da_busca_so_monta_as_urls(tmp_path: Path) -> None:
+    """D120 item 3: aplicado depois da validação e antes de montar as buscas; os validados
+    devolvidos (os que vão aos pós-processadores) não mudam."""
+    vertical = VerticalRegistrada(
+        vertical_yaml=tmp_path / "v.yaml", modelo_params=ParamsDoProduto, params_da_busca=_regioes
+    )
+    params = {
+        "genero": "ficcao",
+        "formatos": ["brochura"],
+        "cidades": [{"regiao": "sul"}, {"regiao": "norte"}, {"regiao": "sul"}],
+    }
+    validados, buscas = prepara_buscas(spec_produto(), params, vertical)
+    assert validados == valida_params(ParamsDoProduto, params)
+    assert "regioes" not in validados
+    assert [b.url for b in buscas] == [f"{BRO}/r-sul", f"{BRO}/r-norte"]
+    # Sem o hook, as regiões não existem e a busca não multiplica.
+    sem = VerticalRegistrada(vertical_yaml=tmp_path / "v.yaml", modelo_params=ParamsDoProduto)
+    assert [b.url for b in prepara_buscas(spec_produto(), params, sem)[1]] == [BRO]
+
+
+def test_params_da_busca_precisa_ser_funcao(tmp_path: Path) -> None:
+    with pytest.raises(TypeError, match="params_da_busca"):
+        VerticalRegistrada(vertical_yaml=tmp_path / "v.yaml", params_da_busca="x")  # type: ignore[arg-type]
+
+
+def test_requisicoes_previstas_sao_buscas_vezes_paginas() -> None:
+    """D81, D120 item 5: páginas da spec (3), ``max_pages`` dado, ou 1 sem paginação."""
+    assert requisicoes_previstas(spec_busca(), 4) == 12
+    assert requisicoes_previstas(spec_busca(), 4, max_pages=2) == 8
+    assert requisicoes_previstas(spec_busca(pagination=None), 4) == 4
 
 
 def spec_com_guardas(prefixos: list[str], **search: Any) -> SourceSpec:

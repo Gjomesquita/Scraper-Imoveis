@@ -8,6 +8,7 @@ fica no CLI.
 
 from __future__ import annotations
 
+import copy
 import logging
 from collections.abc import Callable, Mapping
 from datetime import UTC, datetime
@@ -64,6 +65,9 @@ def prepara_buscas(
 ) -> tuple[dict[str, Any], list[BuscaMontada]]:
     """Valida ``params`` pelo modelo da vertical (D78) e monta as buscas (D80).
 
+    Com ``vertical.params_da_busca`` (D120 item 3), as buscas são montadas com o que ela
+    devolve para uma cópia dos validados; os validados devolvidos não mudam.
+
     Devolve os parâmetros validados e as buscas, já com os hosts conferidos. Sem ``vertical``
     (``--bruto``), os parâmetros não são validados. Erros levantam ``ParamsError``.
     """
@@ -77,7 +81,10 @@ def prepara_buscas(
             "a vertical %r não registra modelo de parâmetros: --params não validado",
             spec.vertical,
         )
-    buscas = monta_buscas(spec, validados)
+    da_busca: Mapping[str, Any] = validados
+    if vertical is not None and vertical.params_da_busca is not None:
+        da_busca = vertical.params_da_busca(copy.deepcopy(validados))
+    buscas = monta_buscas(spec, da_busca)
     for b in buscas:
         if not eh_http(b.url):
             raise ParamsError(f"busca {b.url!r}: só http(s) pagina (D68); use --url com file://")

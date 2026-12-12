@@ -1,6 +1,6 @@
 """Motor de scraping genérico dirigido por specs (não conhece plataforma nem verticais)."""
 
-from scraper_engine.busca import BuscaMontada, monta_buscas
+from scraper_engine.busca import BuscaMontada, monta_buscas, requisicoes_previstas
 from scraper_engine.errors import (
     EngineError,
     ExtractionError,
@@ -9,7 +9,7 @@ from scraper_engine.errors import (
     SpecError,
     VerticalError,
 )
-from scraper_engine.execucao import executar_fonte
+from scraper_engine.execucao import executar_fonte, prepara_buscas
 from scraper_engine.fetch import (
     ArquivoFetcher,
     CurlCffiFetcher,
@@ -56,6 +56,8 @@ __all__ = [
     "ParamsError",
     "executar_fonte",
     "monta_buscas",
+    "prepara_buscas",
+    "requisicoes_previstas",
     "valida_params",
     "ArquivoFetcher",
     "CurlCffiFetcher",

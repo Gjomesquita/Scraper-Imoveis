@@ -12,6 +12,13 @@ last_verified: 2026-12-10      # verificação ao vivo (docs/fontes/olx-imoveis.
 # páginas de 785 KB a 1,03 MB, latência de 496 a 1.100 ms, pelo menos 42 itens por página).
 fetch:
   impersonate: chrome110       # D73; PoC-1 e PoC-3 passaram com ele
+  # D120 item 4: orçamento para uma busca por tipo e UF (duas UFs com os três tipos, 3 páginas
+  # cada = 18). Intervalo de 12 s (+ jitter de 0 a 4 s, o padrão) e 420 s por execução (18
+  # requisições a até 16 s mais a latência passam dos 300 s). max_requests_per_hour segue 90.
+  rate_limit:
+    min_delay_s: 12
+    max_requests_per_run: 18
+    max_run_s: 420
   guards:
     block_markers: ["you have been blocked", "cf-error", "Attention Required"]  # os da PoC-1
     allowed_hosts: ["www.olx.com.br"]
@@ -23,10 +30,12 @@ fetch:
 # [V] verificado nas fixtures/PoCs; [NV] não verificado.
 # Só vão para a URL categoria (finalidade), tipo, UF, faixa de preço e página (D79); quartos,
 # área, vagas, cidade e bairro são filtrados depois da extração pela vertical (D20, D50, D79).
+# D120 item 3: a vertical deriva `uf` (lista das UFs distintas de `cidades`) só para a URL
+# (`params_da_busca`); a busca é uma por tipo e UF.
 # Sem ordenação (D79: `sp` x `sf` [NV]). A página servida é conferida pelo `canonicalUrl` (D90,
 # `extract.canonical_key`) e pelo `pageIndex` (D91, `extract.page_index_key`).
-# Exemplo: {"finalidade": "aluguel", "uf": "SP", "tipos": ["apartamento"],
-#           "preco_min_cent": 150000, "preco_max_cent": 400000}
+# Exemplo: {"finalidade": "aluguel", "cidades": [{"uf": "SP", "nome": "Santos"}],
+#           "tipos": ["apartamento"], "preco_min_cent": 150000, "preco_max_cent": 400000}
 #   -> https://www.olx.com.br/imoveis/aluguel/apartamentos/estado-sp?ps=1500&pe=4000
 search:
   # base_url: a da raiz (https://www.olx.com.br/imoveis).
@@ -70,12 +79,14 @@ search:
       SE: se
       SP: sp
       TO: to
-  expand: tipos                # D80: uma busca por tipo pedido
+  expand: [tipos, uf]          # D80, D120 item 3: uma busca por tipo pedido e UF das cidades
   # D94: caminho próprio por valor de `tipos`, no lugar de `path`. terreno é sempre venda (D92;
   # o modelo recusa terreno com aluguel) e a URL dele, /imoveis/terrenos/estado-{uf} [V]
   # (verificação de 2026-12-10), não tem o segmento da finalidade.
-  # Ex.: {"finalidade": "venda", "uf": "SP", "tipos": ["apartamento", "terreno"]}
-  #   -> /imoveis/venda/apartamentos/estado-sp e /imoveis/terrenos/estado-sp
+  # Ex.: {"finalidade": "venda", "tipos": ["apartamento", "terreno"],
+  #       "cidades": [{"uf": "SP", "nome": "Santos"}, {"uf": "RJ", "nome": "Paraty"}]}
+  #   -> /imoveis/venda/apartamentos/estado-sp, /imoveis/venda/apartamentos/estado-rj,
+  #      /imoveis/terrenos/estado-sp e /imoveis/terrenos/estado-rj
   expand_paths:
     tipos:
       terreno: ["terrenos", "estado-{uf}"]
