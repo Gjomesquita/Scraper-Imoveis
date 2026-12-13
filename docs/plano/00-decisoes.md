@@ -6,6 +6,8 @@
 
 > **Nota (2026-12-12):** "celular pode fazer busca avulsa localmente" (entendimentos) foi superado pela D9: a busca avulsa roda no servidor (D111 item 4).
 
+> **Nota (2026-12-13, D122):** a autenticação por token da D11 e da D29 vira o padrão, não mais a única opção: com `IMOVEIS_AUTH=desligada` a API local dispensa o token.
+
 > **Continuação:** decisões a partir da D42 ficam em `docs/decisoes/` (um arquivo por decisão, índice no `README.md` daquela pasta).
 
 Arquivo vivo: cada decisão entra com data e status. Última atualização: 2026-12-04.

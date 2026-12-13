@@ -28,3 +28,5 @@ O `05` (fatia 8, issues 26 a 28) pede `create_app(settings)`, token, CORS, OpenA
 - Complementa D11, D29, D104, D108, D110 e D111.
 
 > **Nota (2026-12-12):** a parte de `/docs` do item 3 foi substituída pela D113 item 1 (sem `/docs` e `/redoc`).
+
+> **Nota (2026-12-13):** o item 2 foi substituído em parte pela D122: o token só é obrigatório no modo `IMOVEIS_AUTH=token`, que é o padrão; com `desligada`, a API local aceita pedidos sem token.
