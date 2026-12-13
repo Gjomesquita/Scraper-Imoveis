@@ -1,5 +1,6 @@
 // Fluxo do TokenGate (D115 itens 3 e 4): sem token, o gate; com token aceito, o painel; um 401
-// em qualquer chamada apaga o token e volta ao gate. fetch simulado, sem rede.
+// em qualquer chamada apaga o token e volta ao gate. Com a autenticação desligada no /health, o
+// app entra sem token (D122). fetch simulado, sem rede.
 import { fireEvent, screen, waitFor } from '@testing-library/react';
 
 import { App } from './App';
@@ -20,6 +21,8 @@ function stubApi(responder: (c: Chamada) => Response) {
 }
 
 const comToken = (c: Chamada, token: string) => c.cabecalhos.Authorization === `Bearer ${token}`;
+const saude = (autenticacao: 'token' | 'desligada') =>
+  json({ status: 'ok', agendador: true, autenticacao });
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -75,5 +78,63 @@ describe('App', () => {
     expect(await screen.findByText(/A API recusou o token \(401\)/)).toBeInTheDocument();
     await waitFor(() => expect(localStorage.getItem(CHAVE_TOKEN)).toBeNull());
     expect(entrada('Token').value).toBe('');
+  });
+
+  it('modo token: entrar com o token vazio pede o token no campo', async () => {
+    stubApi((c) => (c.url === `${API}/health` ? saude('token') : json([])));
+    renderizar(<App />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Entrar' }));
+    expect(await screen.findByText('Informe o token')).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Monitoramentos' })).not.toBeInTheDocument();
+  });
+
+  describe('autenticação desligada (D122)', () => {
+    it('entra direto, sem gate e sem Authorization, e mostra "Trocar API"', async () => {
+      const { chamadas } = stubApi((c) =>
+        c.url === `${API}/health` ? saude('desligada') : json([]),
+      );
+      renderizar(<App />);
+      expect(await screen.findByRole('heading', { name: 'Monitoramentos' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Trocar API' })).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Sair' })).not.toBeInTheDocument();
+      await waitFor(() =>
+        expect(chamadas.some((c) => c.url.startsWith(`${API}/monitoramentos?`))).toBe(true),
+      );
+      expect(chamadas.every((c) => c.cabecalhos.Authorization === undefined)).toBe(true);
+    });
+
+    it('"Trocar API" abre o gate, que deixa entrar sem token e guarda a URL nova', async () => {
+      const outra = 'http://outra:9000';
+      localStorage.setItem(CHAVE_TOKEN, 'guardado');
+      stubApi((c) => (c.url.endsWith('/health') ? saude('desligada') : json([])));
+      renderizar(<App />);
+      fireEvent.click(await screen.findByRole('button', { name: 'Trocar API' }));
+      fireEvent.change(await screen.findByLabelText(/URL da API/), { target: { value: outra } });
+      expect(entrada('Token').value).toBe('');
+      fireEvent.click(screen.getByRole('button', { name: 'Entrar' }));
+      expect(await screen.findByRole('heading', { name: 'Monitoramentos' })).toBeInTheDocument();
+      expect(localStorage.getItem(CHAVE_URL)).toBe(outra);
+      // O token de antes fica: serve se a API voltar ao modo token.
+      expect(localStorage.getItem(CHAVE_TOKEN)).toBe('guardado');
+    });
+
+    it('/health fora do ar com token salvo: age como no modo token e abre o painel', async () => {
+      localStorage.setItem(CHAVE_TOKEN, 'salvo');
+      const { chamadas } = stubApi((c) => {
+        if (c.url === `${API}/health`) throw new TypeError('Failed to fetch');
+        return json([]);
+      });
+      renderizar(<App />);
+      expect(await screen.findByRole('heading', { name: 'Monitoramentos' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Sair' })).toBeInTheDocument();
+      await waitFor(() =>
+        expect(chamadas.some((c) => c.url.startsWith(`${API}/monitoramentos?`))).toBe(true),
+      );
+      expect(
+        chamadas
+          .filter((c) => c.url.startsWith(API) && !c.url.endsWith('/health'))
+          .every((c) => comToken(c, 'salvo')),
+      ).toBe(true);
+    });
   });
 });

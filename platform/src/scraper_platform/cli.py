@@ -4,8 +4,9 @@
 O banco vem de ``IMOVEIS_DB_PATH`` (ou ``--db``); o agendador só sobe com
 ``IMOVEIS_SCHEDULER_ENABLED`` ligado (D107 item 1), sozinho (``agendador``) ou dentro da API
 (``servir``, D111 item 1). ``servir`` sobe o Uvicorn com um worker em ``IMOVEIS_HOST`` e
-``IMOVEIS_PORT``, e recusa token ausente ou curto e banco não migrado; não sincroniza o
-catálogo.
+``IMOVEIS_PORT``, e recusa banco não migrado e configuração de autenticação inválida (no modo
+``token``, token ausente ou curto; no ``desligada``, ``IMOVEIS_HOST`` fora desta máquina, D122);
+não sincroniza o catálogo.
 
 Códigos de saída: 0 sucesso (ou agendador desligado pela configuração), 1 erro, 2 uso inválido
 (``argparse``).
@@ -30,7 +31,7 @@ from scraper_engine import GRUPO_VERTICAIS
 from scraper_platform.agendador import confere_banco_migrado, rodar_agendador
 from scraper_platform.api import create_app
 from scraper_platform.catalogo_motor import sincronizar_catalogo_da_vertical
-from scraper_platform.config import Config, ConfigError, confere_token
+from scraper_platform.config import Config, ConfigError, confere_autenticacao
 from scraper_platform.db import abrir, migrar
 from scraper_platform.tempo import agora_utc
 
@@ -115,7 +116,7 @@ def _agendador(config: Config) -> int:
 
 def _servir(config: Config) -> int:
     try:
-        confere_token(config.api_token)
+        confere_autenticacao(config)  # D112 item 2, D122 itens 2 e 5
     except ConfigError as exc:
         _diz(f"configuração inválida: {exc}", file=sys.stderr)
         return 1

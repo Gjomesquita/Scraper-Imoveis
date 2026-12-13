@@ -95,9 +95,13 @@ busca = APIRouter(prefix="/busca", tags=["busca"], dependencies=_bearer)
 
 @aberto.get("/health")
 async def saude(request: Request) -> Saude:
-    """Aberto, sem token (D112 item 3): ``ok`` e se o agendador roda neste processo."""
+    """Aberto, sem token (D112 item 3): ``ok``, se o agendador roda neste processo e o modo de
+    autenticação (D122 item 4)."""
     r: Recursos | None = getattr(request.app.state, "recursos", None)
-    return Saude(agendador=r is not None and r.agendador is not None)
+    return Saude(
+        agendador=r is not None and r.agendador is not None,
+        autenticacao=request.app.state.autenticacao,
+    )
 
 
 # ---------------------------------------------------------------- verticais

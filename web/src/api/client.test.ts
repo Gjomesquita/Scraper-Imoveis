@@ -75,6 +75,14 @@ describe('cliente', () => {
     expect(chamadas[0]?.cabecalhos['Content-Type']).toBeUndefined();
   });
 
+  it('sem token não manda Authorization (API com a autenticação desligada, D122)', async () => {
+    const { fetch, chamadas } = fetchFalso(() => json([]));
+    for (const token of [null, '']) {
+      await criarCliente({ baseUrl: '', token, fetch }).pedir('GET', '/verticais');
+    }
+    expect(chamadas.map((c) => c.cabecalhos.Authorization)).toEqual([undefined, undefined]);
+  });
+
   it('mesma origem: caminho relativo', () => {
     expect(montarUrl('', '/verticais')).toBe('/verticais');
   });

@@ -12,7 +12,7 @@
           "saúde"
         ],
         "summary": "Saude",
-        "description": "Aberto, sem token (D112 item 3): ``ok`` e se o agendador roda neste processo.",
+        "description": "Aberto, sem token (D112 item 3): ``ok``, se o agendador roda neste processo e o modo de\nautenticação (D122 item 4).",
         "operationId": "saude_health_get",
         "responses": {
           "200": {
@@ -2047,11 +2047,20 @@
           "agendador": {
             "type": "boolean",
             "title": "Agendador"
+          },
+          "autenticacao": {
+            "type": "string",
+            "enum": [
+              "token",
+              "desligada"
+            ],
+            "title": "Autenticacao"
           }
         },
         "type": "object",
         "required": [
-          "agendador"
+          "agendador",
+          "autenticacao"
         ],
         "title": "Saude"
       },

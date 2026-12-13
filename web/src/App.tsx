@@ -3,25 +3,33 @@ import { Center, Loader } from '@mantine/core';
 
 import { criarCliente } from './api/client';
 import { resolverUrlPadrao, type UrlResolvida } from './api/url';
-import { SessaoContexto, verificarAcesso, type Sessao } from './auth/sessao';
+import { lerModo, SessaoContexto, verificarAcesso, type Sessao } from './auth/sessao';
 import { lerToken, lerUrlSalva, salvarToken, salvarUrl } from './auth/storage';
 import { TokenGate } from './auth/TokenGate';
 import { Painel } from './features/Painel';
 
 // Raiz do app: sem token, o TokenGate; com token, o painel. Um 401 em qualquer chamada apaga o
 // token e volta ao gate (D115 item 4). Sem roteador: a navegação é estado (D115 item 13).
+// Se o /health disser que a autenticação está desligada, o app entra direto e sem token; se o
+// /health não responder, vale o modo token (D122 itens 4 e 9).
 
 type Estado =
   | { fase: 'carregando' }
   | { fase: 'gate'; urlAtual: UrlResolvida; urlPadrao: UrlResolvida; aviso: string | null }
-  | { fase: 'dentro'; baseUrl: string; token: string };
+  | { fase: 'dentro'; baseUrl: string; token: string | null };
 
-async function estadoInicial(aviso: string | null): Promise<Estado> {
+/** `gate`: vai ao TokenGate mesmo com token salvo ou API sem token ("Sair", "Trocar API"). */
+async function estadoInicial(aviso: string | null, gate = false): Promise<Estado> {
   const urlPadrao = await resolverUrlPadrao();
   const salva = lerUrlSalva();
   const urlAtual: UrlResolvida = salva ? { url: salva, origem: 'salva' } : urlPadrao;
-  const token = aviso ? null : lerToken();
-  if (token) return { fase: 'dentro', baseUrl: urlAtual.url, token };
+  if (!aviso && !gate) {
+    if ((await lerModo(urlAtual.url)) === 'desligada') {
+      return { fase: 'dentro', baseUrl: urlAtual.url, token: null };
+    }
+    const token = lerToken();
+    if (token) return { fase: 'dentro', baseUrl: urlAtual.url, token };
+  }
   return { fase: 'gate', urlAtual, urlPadrao, aviso };
 }
 
@@ -30,7 +38,7 @@ export function App() {
 
   const irAoGate = useCallback((aviso: string | null) => {
     setEstado({ fase: 'carregando' });
-    void estadoInicial(aviso).then(setEstado);
+    void estadoInicial(aviso, true).then(setEstado);
   }, []);
 
   useEffect(() => {
@@ -45,8 +53,10 @@ export function App() {
 
   const sessao = useMemo<Sessao | null>(() => {
     if (estado.fase !== 'dentro') return null;
+    const semToken = estado.token === null;
     const sair = () => {
-      salvarToken(null);
+      // Sem token não há o que apagar: "Trocar API" só volta ao gate (D122 item 8).
+      if (!semToken) salvarToken(null);
       irAoGate(null);
     };
     const cliente = criarCliente({
@@ -57,7 +67,7 @@ export function App() {
         irAoGate('A API recusou o token (401). Informe-o de novo.');
       },
     });
-    return { cliente, sair };
+    return { cliente, autenticacao: semToken ? 'desligada' : 'token', sair };
   }, [estado, irAoGate]);
 
   if (estado.fase === 'carregando') {
@@ -77,7 +87,7 @@ export function App() {
         verificar={(url, token) => verificarAcesso(url, token)}
         onEntrar={(url, urlEhPadrao, token) => {
           salvarUrl(urlEhPadrao ? null : url);
-          salvarToken(token);
+          if (token) salvarToken(token);
           setEstado({ fase: 'dentro', baseUrl: url, token });
         }}
       />

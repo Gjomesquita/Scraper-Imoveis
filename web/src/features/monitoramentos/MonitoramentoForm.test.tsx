@@ -35,7 +35,7 @@ function montar(f: typeof fetch) {
   const aoSalvar = vi.fn();
   const cliente = criarCliente({ baseUrl: '', token: 't', fetch: f });
   renderizar(
-    <SessaoContexto.Provider value={{ cliente, sair: () => {} }}>
+    <SessaoContexto.Provider value={{ cliente, autenticacao: 'token', sair: () => {} }}>
       <MonitoramentoForm aoSalvar={aoSalvar} aoCancelar={() => {}} />
     </SessaoContexto.Provider>,
   );

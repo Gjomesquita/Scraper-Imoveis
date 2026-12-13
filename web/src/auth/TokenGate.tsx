@@ -4,9 +4,11 @@ import { useForm } from '@mantine/form';
 
 import { ErroApi } from '../api/client';
 import { normalizarUrl, type UrlResolvida } from '../api/url';
+import { TokenFaltando } from './sessao';
 
 // Primeira tela (D115 item 1, `05` seção 3.4): URL da API e token. A URL começa com a que vale
 // agora (salva, config.json, VITE_API_URL ou mesma origem); o token vai no localStorage (D29).
+// Se o /health da URL disser que a autenticação está desligada, o token não é pedido (D122).
 
 interface Props {
   /** URL em uso agora, com a origem dela. */
@@ -15,9 +17,12 @@ interface Props {
   urlPadrao: UrlResolvida;
   /** Aviso ao voltar ao gate (por exemplo, token recusado com 401). */
   aviso?: string | null;
-  /** Confere URL e token; lança `ErroApi` se não der para entrar. */
-  verificar: (url: string, token: string) => Promise<void>;
-  onEntrar: (url: string, urlEhPadrao: boolean, token: string) => void;
+  /**
+   * Confere URL e token e devolve o token a usar (`null` com a autenticação desligada); lança
+   * `TokenFaltando` ou `ErroApi` se não der para entrar.
+   */
+  verificar: (url: string, token: string) => Promise<string | null>;
+  onEntrar: (url: string, urlEhPadrao: boolean, token: string | null) => void;
 }
 
 const DESCRICAO_ORIGEM: Record<UrlResolvida['origem'], string> = {
@@ -34,7 +39,6 @@ export function TokenGate({ urlAtual, urlPadrao, aviso, verificar, onEntrar }: P
     mode: 'controlled',
     initialValues: { url: urlAtual.url, token: '' },
     validate: {
-      token: (v) => (v.trim() ? null : 'Informe o token'),
       url: (v) => (!v.trim() || /^https?:\/\//.test(v.trim()) ? null : 'Use http:// ou https://'),
     },
   });
@@ -45,10 +49,11 @@ export function TokenGate({ urlAtual, urlPadrao, aviso, verificar, onEntrar }: P
     setConferindo(true);
     setErro(null);
     try {
-      await verificar(base, token.trim());
-      onEntrar(base, base === urlPadrao.url, token.trim());
+      const usado = await verificar(base, token);
+      onEntrar(base, base === urlPadrao.url, usado);
     } catch (e) {
-      if (e instanceof ErroApi && e.status === 401) setErro('A API recusou o token (401).');
+      if (e instanceof TokenFaltando) form.setFieldError('token', e.message);
+      else if (e instanceof ErroApi && e.status === 401) setErro('A API recusou o token (401).');
       else setErro(e instanceof Error ? e.message : String(e));
       setConferindo(false);
     }
@@ -62,7 +67,8 @@ export function TokenGate({ urlAtual, urlPadrao, aviso, verificar, onEntrar }: P
         Scraper Searcher — Imóveis
       </Title>
       <Text c="dimmed" mb="lg">
-        Informe a URL da API e o token (o mesmo de IMOVEIS_API_TOKEN no servidor).
+        Informe a URL da API e o token (o mesmo de IMOVEIS_API_TOKEN no servidor). Se o servidor
+        estiver com IMOVEIS_AUTH=desligada, o token não é preciso.
       </Text>
       <Paper withBorder p="lg" radius="md">
         <form onSubmit={entrar} noValidate>
@@ -81,7 +87,7 @@ export function TokenGate({ urlAtual, urlPadrao, aviso, verificar, onEntrar }: P
             />
             <PasswordInput
               label="Token"
-              required
+              description="Pode ficar vazio se a API estiver sem token."
               autoComplete="current-password"
               key={form.key('token')}
               {...form.getInputProps('token')}

@@ -14,7 +14,7 @@ type Tela =
   | { nome: 'ofertas'; monitoramento: Monitoramento };
 
 export function Painel() {
-  const { sair } = useSessao();
+  const { sair, autenticacao } = useSessao();
   const [tela, setTela] = useState<Tela>({ nome: 'monitoramentos' });
   const voltar = () => setTela({ nome: 'monitoramentos' });
 
@@ -26,7 +26,7 @@ export function Painel() {
             Scraper Searcher — Imóveis
           </Title>
           <Button variant="subtle" size="compact-sm" onClick={sair}>
-            Sair
+            {autenticacao === 'desligada' ? 'Trocar API' : 'Sair'}
           </Button>
         </Group>
       </AppShell.Header>

@@ -1,6 +1,7 @@
 // Cliente HTTP único da API (D115 itens 3 e 4; `05` seção 3.4, issue 29): URL base resolvida
-// fora daqui (`url.ts`), token em `Authorization: Bearer` (D29), 401 avisa quem chamou para
-// voltar ao `TokenGate`, e os dois formatos de `detail` do FastAPI viram mensagem legível.
+// fora daqui (`url.ts`), token em `Authorization: Bearer` (D29), sem o cabeçalho quando a API
+// está com a autenticação desligada (D122 item 4), 401 avisa quem chamou para voltar ao
+// `TokenGate`, e os dois formatos de `detail` do FastAPI viram mensagem legível.
 
 export interface ItemDeValidacao {
   loc?: (string | number)[];
@@ -58,7 +59,8 @@ export interface Pedido {
 export interface OpcoesCliente {
   /** URL base sem barra no fim; vazia = mesma origem. */
   baseUrl: string;
-  token: string;
+  /** `null` ou vazio: sem `Authorization` (API com `IMOVEIS_AUTH=desligada`, D122). */
+  token: string | null;
   fetch?: typeof fetch;
   /** Chamado em toda resposta 401, antes de lançar o erro (volta ao `TokenGate`). */
   aoNaoAutorizar?: () => void;
@@ -84,10 +86,8 @@ export function criarCliente(opcoes: OpcoesCliente): ClienteApi {
   const f = opcoes.fetch ?? ((...args: Parameters<typeof fetch>) => fetch(...args));
 
   async function pedir<T>(metodo: Metodo, caminho: string, pedido: Pedido = {}): Promise<T> {
-    const cabecalhos: Record<string, string> = {
-      Accept: 'application/json',
-      Authorization: `Bearer ${opcoes.token}`,
-    };
+    const cabecalhos: Record<string, string> = { Accept: 'application/json' };
+    if (opcoes.token) cabecalhos.Authorization = `Bearer ${opcoes.token}`;
     const init: RequestInit = { method: metodo, headers: cabecalhos };
     if (pedido.corpo !== undefined) {
       cabecalhos['Content-Type'] = 'application/json';

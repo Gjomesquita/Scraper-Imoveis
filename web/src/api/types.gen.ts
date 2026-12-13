@@ -13,7 +13,8 @@ export interface paths {
         };
         /**
          * Saude
-         * @description Aberto, sem token (D112 item 3): ``ok`` e se o agendador roda neste processo.
+         * @description Aberto, sem token (D112 item 3): ``ok``, se o agendador roda neste processo e o modo de
+         *     autenticação (D122 item 4).
          */
         get: operations["saude_health_get"];
         put?: never;
@@ -643,6 +644,11 @@ export interface components {
             status: "ok";
             /** Agendador */
             agendador: boolean;
+            /**
+             * Autenticacao
+             * @enum {string}
+             */
+            autenticacao: "token" | "desligada";
         };
         /**
          * SumidoSaida

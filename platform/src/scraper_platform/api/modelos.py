@@ -11,6 +11,8 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from scraper_platform.config import Autenticacao
+
 EstadoMonitoramento = Literal["ativo", "pausado", "arquivado"]
 
 
@@ -27,6 +29,8 @@ class Saude(BaseModel):
     status: Literal["ok"] = "ok"
     #: O agendador roda neste processo (D111 item 1, D112 item 3).
     agendador: bool
+    #: Modo da API (D122 item 4): com ``desligada``, o front não pede token.
+    autenticacao: Autenticacao
 
 
 class FonteSaida(BaseModel):
