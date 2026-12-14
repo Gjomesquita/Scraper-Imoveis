@@ -54,15 +54,27 @@ GRUPO = "scraper_engine.verticais"
 @dataclass(frozen=True)
 class VerticalRegistrada:
     """O que uma vertical registra: o caminho do ``vertical.yaml``, os pós-processadores e,
-    opcionalmente, o modelo Pydantic dos parâmetros de busca (D78)."""
+    opcionalmente, o modelo Pydantic dos parâmetros de busca (D78). ``nome``, ``pasta_specs`` e
+    ``fontes`` dizem como a plataforma acha as specs da vertical (D101)."""
 
     vertical_yaml: Path
     posprocessadores: Sequence[PosProcessador] = field(default=())
     modelo_params: type[BaseModel] | None = None
+    #: Nome de exibição da vertical (D101).
+    nome: str = ""
+    #: Pasta das specs das fontes da vertical (D101).
+    pasta_specs: Path | None = None
+    #: Nomes dos arquivos de spec, relativos a ``pasta_specs`` (D101).
+    fontes: Sequence[str] = field(default=())
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "vertical_yaml", Path(self.vertical_yaml))
         object.__setattr__(self, "posprocessadores", tuple(self.posprocessadores))
+        if self.pasta_specs is not None:
+            object.__setattr__(self, "pasta_specs", Path(self.pasta_specs))
+        if isinstance(self.fontes, (str, Path)):
+            raise TypeError("fontes deve ser uma sequência de nomes de arquivo, não um só")
+        object.__setattr__(self, "fontes", tuple(str(f) for f in self.fontes))
         modelo = self.modelo_params
         if modelo is not None and not (isinstance(modelo, type) and issubclass(modelo, BaseModel)):
             raise TypeError("modelo_params deve ser uma subclasse de pydantic.BaseModel")

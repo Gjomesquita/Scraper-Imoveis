@@ -6,7 +6,7 @@ Motor de scraping declarativo e agnóstico, mais um produto de busca e monitoram
 
 1. `docs/decisoes/` — decisões a partir da D42 (`NNNN-titulo.md`) e o protocolo em `README.md`.
 2. `docs/plano/00-decisoes.md` — registro histórico D1 a D41. Vale mais que o PRD quando divergirem.
-3. Modelo de dados: `docs/plano/ddl-v2/migrations/0001_inicial.sql` (a migração é a fonte de verdade), `docs/plano/07-dicionario-de-dados.md` e `docs/plano/06-ddl-tipado-d37.md`. O `gerar_ddl.py` está desatualizado: não use.
+3. Modelo de dados: `platform/src/scraper_platform/migrations/0001_inicial.sql` (a migração do pacote é a fonte de verdade, D103; `docs/plano/ddl-v2/migrations/` é a origem histórica), `docs/plano/07-dicionario-de-dados.md` e `docs/plano/06-ddl-tipado-d37.md`. O `gerar_ddl.py` está desatualizado: não use.
 4. Estudos: `docs/plano/02` a `05` (S1 a S4). O `05` traz o plano de bootstrap em fatias S0 a S11 e as 38 issues.
 5. Fixtures: `docs/plano/08-proposta-anonimizacao-fixtures.md` (D41).
 6. `docs/plano/prd.md` — cópia local, pode estar defasada.

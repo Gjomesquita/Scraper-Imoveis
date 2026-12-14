@@ -1,3 +1,5 @@
+> **Nota (2026-12-11):** o filtro `finalidade IN (:finalidade, 'ambas')` da seção 2.7 e as confirmações C2 e C14 estão superados por D32 e D36; a chave de estado e o mapeamento seguem D99 e D100; o sumiço segue D98. Ver `docs/decisoes/`.
+
 # Estudo S3 — Modelo de dados de imóveis em SQLite
 
 > **Nota de 2026-12-05:** o DDL deste estudo foi revisado pela D37 (ver `06-ddl-tipado-d37.md` e `ddl-v2/`): catálogo de vertical e fonte, tipagem mais forte, finalidade sem `ambas` (D32). Este texto fica como registro do estudo.

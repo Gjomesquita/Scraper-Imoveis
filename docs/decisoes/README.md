@@ -97,3 +97,12 @@ As quatro que o plano de bootstrap exige antes do código, todas já decididas:
 | D94 | [Caminho próprio por valor do parâmetro de `expand`](0094-caminho-por-valor-de-expand.md) | Decidido |
 | D95 | [Ajustes da S5c que os docs não cobriam](0095-ajustes-da-s5c.md) | Decidido |
 | D96 | [`expand_paths`, lista vazia e guardas na carga da spec](0096-expand-paths-na-spec.md) | Decidido |
+| D97 | [Mapeamento do desfecho da run para `verificacao.status`](0097-status-da-verificacao.md) | Decidido |
+| D98 | [Janela de resultados, novidade e sumiço](0098-janela-e-sumico.md) | Decidido |
+| D99 | [Chave de estado da `oferta` e o que se atualiza no lugar](0099-chave-de-estado-da-oferta.md) | Decidido |
+| D100 | [Mapeamento do item da vertical para `anuncio` e `oferta`](0100-mapeamento-do-item-para-oferta.md) | Decidido |
+| D101 | [API pública de execução do engine e fontes da vertical](0101-api-publica-de-execucao-do-engine.md) | Decidido |
+| D102 | [`estatisticas_json` e contadores da verificação com várias fontes](0102-estatisticas-por-fonte.md) | Decidido |
+| D103 | [Escopo e infraestrutura da S6](0103-escopo-de-infraestrutura-da-s6.md) | Decidido |
+| D104 | [Ajustes do banco da plataforma (S6)](0104-ajustes-do-store-da-s6.md) | Decidido |
+| D105 | [Execução do monitoramento e sincronização do catálogo (S6)](0105-execucao-e-catalogo-da-s6.md) | Decidido |

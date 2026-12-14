@@ -9,6 +9,7 @@ from scraper_engine.errors import (
     SpecError,
     VerticalError,
 )
+from scraper_engine.execucao import executar_fonte
 from scraper_engine.fetch import (
     ArquivoFetcher,
     CurlCffiFetcher,
@@ -46,6 +47,7 @@ __all__ = [
     "BuscaMontada",
     "BuscaResult",
     "ParamsError",
+    "executar_fonte",
     "monta_buscas",
     "valida_params",
     "ArquivoFetcher",

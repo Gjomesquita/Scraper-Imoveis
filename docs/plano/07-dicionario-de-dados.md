@@ -105,7 +105,7 @@ Uma execução (busca mais gravação) de um monitoramento.
 | `id` | INTEGER, chave primária | Identificador. A ordem dos ids é usada para saber "depois de qual verificação" |
 | `monitoramento_id` | INTEGER, obrigatória | Monitoramento dono. Apagar o monitoramento apaga as verificações |
 | `origem` | TEXT, obrigatória, padrão `agendada` | `agendada` (pelo agendador) ou `manual` (o usuário clicou) |
-| `status` | TEXT, obrigatória | `ok`: todas as páginas previstas foram buscadas, sem bloqueio. `parcial`: parou antes (limite de páginas ou erro numa página). `falha`: nada utilizável. `pulada`: nem tentou (disjuntor aberto ou orçamento esgotado). Só `ok` conta para o "sumiço". *Nota 2026-12-07 (D67): se parar por `max_pages` é `parcial` será decidido na S6; o motor só informa `stop_reason`* |
+| `status` | TEXT, obrigatória | `ok`: todas as páginas previstas foram buscadas, sem bloqueio. `parcial`: parou antes (limite de páginas ou erro numa página). `falha`: nada utilizável. `pulada`: nem tentou (disjuntor aberto ou orçamento esgotado). Só `ok` conta para o "sumiço". *Nota 2026-12-11 (D97): parar por `max_pages` não é `parcial`; `ok`/`ok_empty_*` viram `ok`, `partial` vira `parcial`, `failed` vira `falha` e `skipped_*` viram `pulada`* |
 | `baseline` | INTEGER 0/1, obrigatória, padrão 0 | 1 nas execuções até a primeira `ok` do monitoramento. Elas povoam a base sem gerar novidade (evita 50 notificações na primeira execução, C3) |
 | `iniciada_em` | TEXT, obrigatória | Início da execução |
 | `finalizada_em` | TEXT | Fim. `NULL` enquanto a execução roda ou se o processo caiu |
