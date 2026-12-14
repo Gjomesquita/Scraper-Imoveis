@@ -1,4 +1,4 @@
-"""Modelos da spec de fonte e carga do YAML."""
+"""Modelos da spec de fonte, do schema da vertical e carga dos YAMLs."""
 
 from scraper_engine.spec.models import (
     AttributesSpec,
@@ -9,13 +9,25 @@ from scraper_engine.spec.models import (
     load_spec,
     parse_spec,
 )
+from scraper_engine.spec.vertical import (
+    CampoVertical,
+    VerticalSpec,
+    erros_do_item,
+    load_vertical,
+    parse_vertical,
+)
 
 __all__ = [
     "AttrMap",
     "AttributesSpec",
+    "CampoVertical",
     "ExtractSpec",
     "FieldSpec",
     "SourceSpec",
+    "VerticalSpec",
+    "erros_do_item",
     "load_spec",
+    "load_vertical",
     "parse_spec",
+    "parse_vertical",
 ]

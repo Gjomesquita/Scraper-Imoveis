@@ -7,12 +7,13 @@ e revise o diff antes de commitar.
 from __future__ import annotations
 
 import asyncio
+import json
 import os
 from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
-from scraper_engine import FakeFetcher, Pipeline, load_spec
+from scraper_engine import FakeFetcher, Pipeline, RunResult, load_spec
 from scraper_engine.output import write_jsonl
 
 AQUI = Path(__file__).parent
@@ -23,7 +24,7 @@ URL = "https://fixture.invalid/pagina"
 CASOS = sorted(p.name for p in FIXTURES.iterdir() if p.is_dir())
 
 
-def rodar(caso: str) -> tuple[object, str]:
+def rodar(caso: str) -> tuple[RunResult, str]:
     pagina = FIXTURES / caso / "page.html"
     pipeline = Pipeline(load_spec(SPEC), FakeFetcher({URL: pagina}), lambda: RELOGIO)
     resultado = asyncio.run(pipeline.run(URL))
@@ -52,4 +53,6 @@ def test_pagina_completa(caso: str) -> None:
     assert len(resultado.itens) == 50
     assert resultado.itens_brutos == 57
     assert sum(resultado.descartados_por_motivo.values()) == 7
-    assert resultado.total_anunciado is None  # a spec ainda não declara total_key
+    meta = json.loads((FIXTURES / caso / "page.meta.json").read_text(encoding="utf-8"))
+    assert resultado.total_anunciado == meta["total_de_anuncios"]  # totalOfAds (D35)
+    assert resultado.page_size == meta["tamanho_pagina"]  # pageSize

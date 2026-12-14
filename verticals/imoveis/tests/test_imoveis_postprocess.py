@@ -1,0 +1,277 @@
+"""Pós-processamento da vertical de imóveis: testes unitários puros (dicts montados à mão).
+
+Depende do contrato novo do engine (``Descartar``, ``ContextoPos``); se ele ainda não existir,
+o módulo inteiro é pulado.
+"""
+
+from __future__ import annotations
+
+import copy
+from typing import Any
+
+import pytest
+import scraper_engine
+
+if not hasattr(scraper_engine, "Descartar"):  # engine ainda sem o ponto de pós-processamento
+    pytest.skip("scraper_engine sem Descartar/ContextoPos", allow_module_level=True)
+
+from scraper_engine import ContextoPos, Descartar
+from scraper_imoveis.postprocess import (
+    CAMPOS_SEM_COLUNA,
+    POSPROCESSADORES,
+    calcular_total_mensal,
+    definir_finalidade,
+    filtrar_finalidade,
+    filtrar_localizacao,
+    mover_sem_coluna,
+    normalizar_nome,
+)
+
+
+def ctx(**params: Any) -> ContextoPos:
+    return ContextoPos(params=params, fonte="olx-imoveis", vertical="imoveis")
+
+
+def item(
+    categoria: str | None = "1002",
+    preco: int | None = 250000,
+    condominio: int | None = 50000,
+    iptu: int | None = 10000,
+    cidade: str | None = "São Paulo",
+    bairro: str | None = "Vila Mariana",
+    titulo: str = "Apartamento 2 quartos, R$ 9.999 total",
+) -> dict[str, Any]:
+    """Item como sai da spec da OLX (antes do pós-processamento)."""
+    atributos: dict[str, Any] = {"tipo_imovel": "apartamento"}
+    if condominio is not None:
+        atributos["condominio_cent"] = condominio
+    if iptu is not None:
+        atributos["iptu_cent"] = iptu
+    return {
+        "fonte": "olx-imoveis",
+        "vertical": "imoveis",
+        "codigo_na_fonte": "9000000001",
+        "titulo": titulo,
+        "preco": preco,
+        "preco_anterior_fonte_cent": None,
+        "cidade": cidade,
+        "bairro": bairro,
+        "renovado_ha_s": 0,
+        "categoria_id": categoria,
+        "atributos": atributos,
+        "coletado_em": "2026-12-07T12:00:00Z",
+    }
+
+
+def aplicar_todos(i: dict[str, Any], c: ContextoPos) -> dict[str, Any]:
+    for f in POSPROCESSADORES:
+        i = f(i, c)
+    return i
+
+
+# --- definir_finalidade (D32, D19) ---
+
+
+def test_aluguel_move_preco_para_preco_aluguel_cent() -> None:
+    saida = definir_finalidade(item(categoria="1002"), ctx())
+    assert saida["finalidade"] == "aluguel"
+    assert saida["preco_aluguel_cent"] == 250000
+    assert saida["preco_venda_cent"] is None
+    assert "preco" not in saida
+    assert saida["categoria_id"] == "1002"
+
+
+def test_venda_move_preco_para_preco_venda_cent() -> None:
+    saida = definir_finalidade(item(categoria="1001", preco=80000000), ctx())
+    assert saida["finalidade"] == "venda"
+    assert saida["preco_venda_cent"] == 80000000
+    assert saida["preco_aluguel_cent"] is None
+
+
+@pytest.mark.parametrize("categoria", ["9999", None, ""])
+def test_categoria_desconhecida_deixa_os_dois_precos_nulos(categoria: str | None) -> None:
+    saida = definir_finalidade(item(categoria=categoria), ctx())
+    assert saida["finalidade"] is None
+    assert saida["preco_venda_cent"] is None
+    assert saida["preco_aluguel_cent"] is None
+    assert "preco" not in saida
+    assert saida["categoria_id"] == categoria
+
+
+def test_finalidade_ocupa_a_posicao_de_preco() -> None:
+    chaves = list(definir_finalidade(item(), ctx()))
+    i = chaves.index("finalidade")
+    assert chaves[i : i + 4] == [
+        "finalidade",
+        "preco_venda_cent",
+        "preco_aluguel_cent",
+        "preco_anterior_fonte_cent",
+    ]
+
+
+def test_funcoes_nao_alteram_o_item_de_entrada() -> None:
+    original = item()
+    copia = copy.deepcopy(original)
+    aplicar_todos(original, ctx(cidade="sao paulo", bairros=["vila mariana"]))
+    assert original == copia
+
+
+# --- calcular_total_mensal (D19) ---
+
+
+def test_total_mensal_soma_aluguel_condominio_iptu_em_centavos() -> None:
+    saida = calcular_total_mensal(definir_finalidade(item(), ctx()), ctx())
+    assert saida["total_mensal_cent"] == 250000 + 50000 + 10000
+    assert isinstance(saida["total_mensal_cent"], int)
+
+
+def test_condominio_zero_e_diferente_de_ausente() -> None:
+    zero = calcular_total_mensal(definir_finalidade(item(condominio=0), ctx()), ctx())
+    ausente = calcular_total_mensal(definir_finalidade(item(condominio=None), ctx()), ctx())
+    assert zero["total_mensal_cent"] == ausente["total_mensal_cent"] == 260000
+    assert zero["atributos"]["condominio_cent"] == 0
+    assert "condominio_cent" not in ausente["atributos"]
+
+
+def test_iptu_ausente_conta_zero_no_total() -> None:
+    saida = calcular_total_mensal(definir_finalidade(item(iptu=None), ctx()), ctx())
+    assert saida["total_mensal_cent"] == 300000
+    assert "iptu_cent" not in saida["atributos"]
+
+
+@pytest.mark.parametrize("categoria", ["1001", "9999"])
+def test_total_mensal_nulo_fora_de_aluguel(categoria: str) -> None:
+    saida = calcular_total_mensal(definir_finalidade(item(categoria=categoria), ctx()), ctx())
+    assert "total_mensal_cent" in saida  # decisão: chave presente, valor nulo (postprocess.py)
+    assert saida["total_mensal_cent"] is None
+
+
+def test_total_mensal_vem_logo_depois_de_preco_aluguel() -> None:
+    chaves = list(calcular_total_mensal(definir_finalidade(item(), ctx()), ctx()))
+    assert chaves[chaves.index("preco_aluguel_cent") + 1] == "total_mensal_cent"
+
+
+def test_aluguel_sem_preco_nao_tem_total() -> None:
+    saida = calcular_total_mensal(definir_finalidade(item(preco=None), ctx()), ctx())
+    assert saida["finalidade"] == "aluguel"
+    assert saida["total_mensal_cent"] is None
+
+
+# --- filtrar_finalidade ---
+
+
+def test_filtro_de_finalidade_descarta_a_outra() -> None:
+    venda = definir_finalidade(item(categoria="1001"), ctx())
+    with pytest.raises(Descartar) as exc:
+        filtrar_finalidade(venda, ctx(finalidade="aluguel"))
+    assert exc.value.motivo == "finalidade_diferente"
+
+
+def test_filtro_de_finalidade_descarta_finalidade_desconhecida() -> None:
+    sem = definir_finalidade(item(categoria="9999"), ctx())
+    with pytest.raises(Descartar):
+        filtrar_finalidade(sem, ctx(finalidade="venda"))
+
+
+def test_filtro_de_finalidade_mantem_a_igual_e_sem_param_nao_filtra() -> None:
+    aluguel = definir_finalidade(item(), ctx())
+    assert filtrar_finalidade(aluguel, ctx(finalidade="aluguel")) == aluguel
+    assert filtrar_finalidade(aluguel, ctx()) == aluguel
+
+
+# --- filtrar_localizacao (D20, D50) ---
+
+
+@pytest.mark.parametrize(
+    ("texto", "esperado"),
+    [
+        ("São Paulo", "sao paulo"),
+        ("  SÃO   PAULO ", "sao paulo"),
+        ("Jardim\tAmérica", "jardim america"),
+        ("Itaquaquecetuba", "itaquaquecetuba"),
+    ],
+)
+def test_normalizar_nome(texto: str, esperado: str) -> None:
+    assert normalizar_nome(texto) == esperado
+
+
+def test_cidade_compara_sem_acento_e_sem_caixa() -> None:
+    i = item(cidade="São Paulo")
+    assert filtrar_localizacao(i, ctx(cidade="sao paulo")) == i
+    assert filtrar_localizacao(i, ctx(cidade="SAO  PAULO")) == i
+
+
+def test_cidade_diferente_e_sem_cidade() -> None:
+    with pytest.raises(Descartar) as exc:
+        filtrar_localizacao(item(cidade="Santo André"), ctx(cidade="São Paulo"))
+    assert exc.value.motivo == "cidade_diferente"
+    for vazia in (None, "", "   "):
+        with pytest.raises(Descartar) as exc:
+            filtrar_localizacao(item(cidade=vazia), ctx(cidade="São Paulo"))
+        assert exc.value.motivo == "sem_cidade"
+
+
+def test_bairros_compara_sem_acento_e_descarta_fora_da_lista() -> None:
+    i = item(bairro="Jardim América")
+    assert filtrar_localizacao(i, ctx(bairros=["jardim america", "Moema"])) == i
+    with pytest.raises(Descartar) as exc:
+        filtrar_localizacao(i, ctx(bairros=["Moema"]))
+    assert exc.value.motivo == "bairro_diferente"
+    with pytest.raises(Descartar) as exc:
+        filtrar_localizacao(item(bairro=None), ctx(bairros=["Moema"]))
+    assert exc.value.motivo == "sem_bairro"
+
+
+def test_cidade_e_conferida_antes_do_bairro() -> None:
+    with pytest.raises(Descartar) as exc:
+        filtrar_localizacao(
+            item(cidade="Campinas", bairro=None), ctx(cidade="São Paulo", bairros=["Moema"])
+        )
+    assert exc.value.motivo == "cidade_diferente"
+
+
+def test_sem_params_nada_e_filtrado() -> None:
+    sem_local = item(cidade=None, bairro=None)
+    assert filtrar_localizacao(sem_local, ctx()) == sem_local
+    assert filtrar_localizacao(sem_local, ctx(bairros=[])) == sem_local
+
+
+# --- mover_sem_coluna (D39) ---
+
+
+def test_campos_sem_coluna_vao_para_o_fim_de_atributos_sem_mudar_o_valor() -> None:
+    entrada = item(categoria=None)
+    saida = mover_sem_coluna(entrada, ctx())
+    for campo in CAMPOS_SEM_COLUNA:
+        assert campo not in saida
+        assert saida["atributos"][campo] == entrada[campo]
+    assert list(saida["atributos"])[-2:] == list(CAMPOS_SEM_COLUNA)
+    assert saida["atributos"]["categoria_id"] is None  # nulo continua presente
+
+
+def test_mover_sem_coluna_sem_os_campos_nao_cria_chave() -> None:
+    entrada = {k: v for k, v in item().items() if k not in CAMPOS_SEM_COLUNA}
+    assert mover_sem_coluna(entrada, ctx()) == entrada
+
+
+# --- regras gerais ---
+
+
+def test_titulo_nunca_influencia_a_saida() -> None:
+    """D18/I5: trocar o título só troca o título na saída."""
+    c = ctx(finalidade="aluguel", cidade="São Paulo")
+    a = aplicar_todos(item(titulo="Aluguel R$ 1.000 total, venda R$ 1 milhão"), c)
+    b = aplicar_todos(item(titulo="x"), c)
+    assert {k: v for k, v in a.items() if k != "titulo"} == {
+        k: v for k, v in b.items() if k != "titulo"
+    }
+
+
+def test_ordem_dos_posprocessadores() -> None:
+    assert POSPROCESSADORES == (
+        definir_finalidade,
+        filtrar_finalidade,
+        filtrar_localizacao,
+        calcular_total_mensal,
+        mover_sem_coluna,
+    )
