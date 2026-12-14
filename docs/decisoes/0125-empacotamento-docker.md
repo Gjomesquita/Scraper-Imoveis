@@ -25,3 +25,5 @@ A fatia 11 do `05` (seção 5, issue 36) pede `docker compose up` subindo API e 
 - O build baixa as imagens base e as dependências (PyPI e npm) dentro da imagem.
 - A pendência da D10 (conectividade no servidor final) fica para um teste autorizado de dentro do contêiner.
 - Complementa D10, D11, D107, D111, D122 e a fatia 11 do `05`; substitui o esboço de dois serviços do `05` (seção 2.7).
+
+> **Nota (2026-12-14, implementação):** a pasta do front vem de `IMOVEIS_WEB_DIR` (vazia: a API não serve arquivos; pasta sem `index.html` é recusada). Ficam abertos só `/` e os arquivos que existem na pasta; caminho desconhecido não cai no `index.html`. A imagem (`Dockerfile` na raiz) roda como usuário `app`, fixa `IMOVEIS_HOST=0.0.0.0`, `IMOVEIS_DB_PATH=/data/imoveis.db` e `IMOVEIS_WEB_DIR=/app/web`, tem `HEALTHCHECK` em `/health` e entra por `docker/entrypoint.sh` (`migrar`, `sincronizar`, `servir`; com argumentos, `scraper-platform <args>`). O compose (`name: scraper-searcher`) repassa do `.env` só `IMOVEIS_API_TOKEN` e as duas `IMOVEIS_VAPID_*`, e publica `127.0.0.1:${IMOVEIS_PORT:-8000}`.
