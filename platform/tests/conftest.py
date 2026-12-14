@@ -13,6 +13,8 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from scraper_engine import VerticalRegistrada
+from scraper_platform.catalogo_motor import sincronizar_catalogo_da_vertical
 from scraper_platform.db import abrir, migrar
 from scraper_platform.store import (
     FonteCatalogo,
@@ -211,3 +213,88 @@ def rodar(conn: sqlite3.Connection, mon: int) -> Rodar:
         )
 
     return executa
+
+
+# ---------------------------------------------------------------- vertical de brinquedo (S7)
+# Igual à de ``test_platform_executor.py``: duas fontes em domínios diferentes, sem rede.
+
+LIVROS_YAML = """\
+vertical: livros
+versao: 1
+campos:
+  titulo: { tipo: str, nulo: false }
+"""
+
+LIVROS_SPEC = """\
+source: {slug}
+name: {slug}
+base_url: https://{host}/livros
+vertical: livros
+robots_policy: ignore
+last_verified: 2026-12-05
+search:
+  path: ["ficcao"]
+extract:
+  type: rsc_json
+  items_key: books
+  require: [bookId]
+  total_key: totalBooks
+fields:
+  codigo_na_fonte: {{ path: bookId, parse: [str] }}
+  titulo: {{ path: title }}
+"""
+
+
+@pytest.fixture(autouse=True)
+def _sem_rede_curl(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Salvaguarda do ``engine/tests/conftest.py``: nenhuma sessão HTTP real."""
+
+    def recusa(*_: object, **__: object) -> None:
+        raise AssertionError("teste tentou criar uma sessão HTTP real (curl_cffi)")
+
+    monkeypatch.setattr("scraper_engine.fetch.curl._SessaoCurl.__init__", recusa)
+
+
+@pytest.fixture
+def livros(tmp_path: Path) -> VerticalRegistrada:
+    pasta = tmp_path / "livros"
+    (pasta / "specs").mkdir(parents=True)
+    (pasta / "vertical.yaml").write_text(LIVROS_YAML, encoding="utf-8")
+    for slug, host in (("loja-a", "a.example"), ("loja-b", "b.example")):
+        (pasta / "specs" / f"{slug}.yaml").write_text(
+            LIVROS_SPEC.format(slug=slug, host=host), encoding="utf-8"
+        )
+    return VerticalRegistrada(
+        vertical_yaml=pasta / "vertical.yaml",
+        nome="Livros",
+        pasta_specs=pasta / "specs",
+        fontes=("loja-a.yaml", "loja-b.yaml"),
+    )
+
+
+@pytest.fixture
+def novo_livros(conn: sqlite3.Connection, livros: VerticalRegistrada) -> Callable[..., int]:
+    """Fábrica de monitoramento da vertical de brinquedo (catálogo sincronizado uma vez)."""
+    sincronizar_catalogo_da_vertical(conn, "livros", agora=T0, vertical=livros)
+
+    def fabrica(
+        fontes: Sequence[str] = ("loja-a",),
+        *,
+        frequencia_min: int = 60,
+        hora_diario_min: int | None = None,
+        criado_em: datetime = T0,
+    ) -> int:
+        return criar_monitoramento(
+            conn,
+            NovoMonitoramento(
+                vertical_slug="livros",
+                titulo="Ficção",
+                frequencia_min=frequencia_min,
+                hora_diario_min=hora_diario_min,
+                parametros={},
+                fontes=fontes,
+            ),
+            agora=criado_em,
+        )
+
+    return fabrica

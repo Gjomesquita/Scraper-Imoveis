@@ -2,6 +2,8 @@
 
 > **Nota (2026-12-07):** partes deste estudo foram superadas: códigos de saída do CLI (D53), argumentos do CLI na S4 (D54), descoberta de vertical (D55), golden "byte a byte" da fatia 2 (D46), finalidade da fatia 3 por `listingCategoryId` e não por prefixo de `tipo_imovel` (D32), nome da distribuição da vertical `scraper-imoveis` (D42), dependências do engine (D47), `--fetcher fake` substituído pelo `ArquivoFetcher` (D57), comando `scraper-engine scrape` (D62), fatia 5 dividida em S5a e S5b (D73). Parâmetros como objeto com `venda`/`aluguel` (D77, não "lista de blocos" nem `compra` da seção 3.5); busca e paginação em D78 a D84. Ver `docs/decisoes/`.
 
+> **Nota (2026-12-11):** a S6 segue D97 a D105 e a S7 segue D106 a D108. Na fatia 7: um único processo agendador e um laço (D107); "falha de uma fonte não afeta as outras" vale entre monitoramentos, e dentro de um monitoramento vale a D105, item 4; a "segunda instância" não é coordenada no MVP (S2, 4.5; D107).
+
 Data: 2026-12-04. Escopo: planejamento antes do bootstrap do repositório `Scraper-Imoveis`. Nada foi clonado, publicado ou enviado; nenhuma requisição foi feita à OLX ou a outro site alvo de scraping. Pesquisa web só em documentação, licenças e registros de pacotes (acessos em 2026-12-04, listados em "Fontes").
 
 Convenção: **[V]** verificado (li o código, a página ou o registro citado); **[NV]** não verificado (lembrança, inferência ou item que depende de teste); **[DECISÃO]** precisa de confirmação do usuário.
@@ -323,6 +325,8 @@ verticals -/-> platform
 | Ao vivo | `verticals/imoveis/tests/live/` (`-m live`) | a OLX ainda responde e o payload ainda tem o formato esperado | **sim; só local, manual** |
 
 ### 2.6 Scripts de CLI, configuração e `.env`
+
+> **Nota (2026-12-11):** na S7 o comando `scraper-platform` tem `migrar`, `sincronizar` e `agendador` (D108 item 8; detalhes na D110); `serve` fica para a S8. `gen-vapid`, `gen-token` e `run-watch` não foram decididos.
 
 - **`scrape`** (engine; M12): `scrape --spec <arquivo.yaml> --params <arquivo.json|-> [--max-pages N] [--debug-html DIR]`. JSONL em stdout, logs JSON e estatísticas em stderr, código de saída 0 (ok), 1 (falha total), 2 (parcial) conforme a análise inicial [V: seção "Design proposto" item 7].
 - **`scraper-platform`** (plataforma): `serve` (uvicorn com **um** worker), `migrate`, `gen-vapid`, `gen-token`, `run-watch <id>` (uma execução única de um monitoramento, no lugar do `main.py` antigo).

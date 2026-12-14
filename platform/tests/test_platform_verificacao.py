@@ -843,9 +843,11 @@ def test_monitoramento_guarda_ultima_execucao_e_ultima_falha(
 # ------------------------------------------------------------------------- saúde e log
 
 
-def test_grava_resumo_de_fonte_saude_e_requisicao_log(
+def test_fim_da_run_grava_so_o_resumo_de_fonte_saude(
     conn: sqlite3.Connection, mon: int, rodar: Rodar, item: FabricaItem
 ) -> None:
+    """D106 item 6: o fim da run grava só ``ultimo_tipo``, ``ultimo_ok_em`` e
+    ``ultima_falha_em``; o disjuntor é do ``HealthStore`` e ``requisicao_log`` também (D109)."""
     req = {
         "url": "https://www.olx.com.br/x",
         "status_http": 403,
@@ -869,58 +871,52 @@ def test_grava_resumo_de_fonte_saude_e_requisicao_log(
         stop_reason="error",
         estatisticas={"disjuntor": disjuntor},
         requisicoes=[
-            {**req, "em": "2026-12-07T11:59:00Z"},
-            {**req, "tipo": "inexistente"},  # descartada
-            {**req, "tentativa": 0},  # descartada
+            req,
+            {**req, "tipo": "inexistente"},
             {**req, "status_http": None, "tipo": "network"},
         ],
     )
     s = conn.execute("SELECT * FROM fonte_saude").fetchone()
-    assert (s["estado"], s["aberturas"], s["aberto_ate"]) == ("aberto", 1, "2026-12-07T12:30:00Z")
-    assert json.loads(s["falhas_json"]) == {"blocked": 2}
+    # As colunas do disjuntor ficam como estavam (padrão da tabela): a estatística não as muda.
+    assert (s["estado"], s["aberturas"], s["aberto_ate"]) == ("fechado", 0, None)
+    assert json.loads(s["falhas_json"]) == {}
     assert (s["ultimo_tipo"], s["ultimo_ok_em"], s["ultima_falha_em"]) == (
         "network",
         None,
         "2026-12-07T12:00:00Z",
     )
-    logs = conn.execute("SELECT * FROM requisicao_log ORDER BY id").fetchall()
-    assert [(r["em"], r["tipo"], r["status_http"]) for r in logs] == [
-        ("2026-12-07T11:59:00Z", "blocked", 403),
-        ("2026-12-07T12:00:00Z", "network", None),
-    ]
-    fechado = {"estado": "fechado", "falhas": {}, "aberturas": 1}
-    rodar([item("1")], minutos=60, estatisticas={"disjuntor": fechado})
+    assert conn.execute("SELECT COUNT(*) FROM requisicao_log").fetchone()[0] == 0
+    rodar([item("1")], minutos=60)
     s = conn.execute("SELECT * FROM fonte_saude").fetchone()
-    assert (s["estado"], s["aberto_ate"], s["ultimo_ok_em"]) == (
-        "fechado",
-        None,
+    assert (s["ultimo_tipo"], s["ultimo_ok_em"], s["ultima_falha_em"]) == (
+        "network",  # sem requisição nesta run: fica o último conhecido
         "2026-12-07T13:00:00Z",
+        "2026-12-07T12:00:00Z",
     )
-    assert s["ultima_falha_em"] == "2026-12-07T12:00:00Z"
 
 
-def test_disjuntor_inconsistente_nao_derruba_a_verificacao(
+def test_fim_da_run_nao_mexe_no_disjuntor_gravado_pelo_store(
     conn: sqlite3.Connection, mon: int, rodar: Rodar
 ) -> None:
-    ruim: dict[str, Any] = {"estado": "aberto", "aberto_ate": None, "falhas": {}}
-    r = rodar([], minutos=0, estatisticas={"disjuntor": ruim})
-    assert r.status == "ok"
-    assert conn.execute("SELECT estado FROM fonte_saude").fetchone()[0] == "fechado"
-
-
-def test_pulada_atualiza_a_saude_da_fonte(conn: sqlite3.Connection, mon: int, rodar: Rodar) -> None:
-    disjuntor = {
-        "estado": "aberto",
-        "falhas": {},
-        "aberturas": 2,
-        "aberto_ate": "2026-12-07T12:30:00Z",
-    }
-    rodar(
+    conn.execute(
+        "INSERT INTO fonte_saude (fonte_id, estado, falhas_json, aberturas, aberto_ate,"
+        " atualizado_em) VALUES ((SELECT id FROM fonte WHERE slug = 'olx-imoveis'), 'aberto',"
+        " '{}', 2, '2026-12-07T12:30:00Z', '2026-12-07T11:00:00Z')"
+    )
+    fechado = {"estado": "fechado", "falhas": {}, "aberturas": 0}
+    r = rodar(
         [],
         minutos=0,
         outcome="skipped_breaker",
         stop_reason="breaker",
-        estatisticas={"disjuntor": disjuntor},
+        estatisticas={"disjuntor": fechado},
     )
-    linha = conn.execute("SELECT estado, aberturas FROM fonte_saude").fetchone()
-    assert (linha["estado"], linha["aberturas"]) == ("aberto", 2)
+    assert r.status == "pulada"
+    linha = conn.execute("SELECT * FROM fonte_saude").fetchone()
+    assert (linha["estado"], linha["aberturas"], linha["aberto_ate"]) == (
+        "aberto",
+        2,
+        "2026-12-07T12:30:00Z",
+    )
+    # `pulada` não conta como ok nem como falha da fonte.
+    assert (linha["ultimo_ok_em"], linha["ultima_falha_em"]) == (None, None)

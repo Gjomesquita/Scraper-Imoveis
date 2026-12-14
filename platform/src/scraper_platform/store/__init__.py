@@ -39,6 +39,7 @@ from scraper_platform.store.retencao import (
     reter_eventos_vistos,
     reter_requisicao_log,
 )
+from scraper_platform.store.saude import ESTADO_SAUDE_SQLITE, SqliteHealthStore, normaliza_host
 from scraper_platform.store.verificacoes import (
     ResultadoFonte,
     ResumoVerificacao,
@@ -49,6 +50,9 @@ from scraper_platform.store.verificacoes import (
 )
 
 __all__ = [
+    "ESTADO_SAUDE_SQLITE",
+    "SqliteHealthStore",
+    "normaliza_host",
     "CatalogoSincronizado",
     "FonteCatalogo",
     "Monitoramento",

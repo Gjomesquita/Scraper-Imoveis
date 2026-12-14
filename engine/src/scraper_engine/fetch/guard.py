@@ -244,7 +244,7 @@ class Guard:
                 tentativa += 1
                 self.usadas += 1
                 inicio = self.relogio.agora()
-                self.store.registra_requisicao(dominio, inicio)
+                self.store.registra_requisicao(self.spec.source, dominio, inicio)
                 multiplicador = pacer.estado.multiplicador
                 try:
                     resp = await self.fetcher.fetch(url)
@@ -272,18 +272,19 @@ class Guard:
                     teto = min(retry.backoff_cap_s, retry.backoff_base_s * 2 ** (tentativa - 1))
                     backoff = self.rng.uniform(0, teto)
                 pacer.reporta(ultima.kind, duracao, max(ultima.retry_after or 0.0, backoff))
-                self.requisicoes.append(
-                    Requisicao(
-                        url=url,
-                        status_http=resp.status if resp is not None else None,
-                        tipo=ultima.kind.value,
-                        duracao_ms=max(0, round(duracao * 1000)),
-                        bytes=len(resp.body) if resp is not None else None,
-                        tentativa=tentativa,
-                        espera_s=round(espera, 3),
-                        multiplicador=multiplicador,
-                    )
+                requisicao = Requisicao(
+                    url=url,
+                    em=inicio,
+                    status_http=resp.status if resp is not None else None,
+                    tipo=ultima.kind.value,
+                    duracao_ms=max(0, round(duracao * 1000)),
+                    bytes=len(resp.body) if resp is not None else None,
+                    tentativa=tentativa,
+                    espera_s=round(espera, 3),
+                    multiplicador=multiplicador,
                 )
+                self.requisicoes.append(requisicao)
+                self.store.conclui_requisicao(self.spec.source, requisicao)
             self.disjuntor.registra(ultima.kind, ultima.retry_after)
             if ultima.ok:
                 return Busca(resp, ultima, tentativa)

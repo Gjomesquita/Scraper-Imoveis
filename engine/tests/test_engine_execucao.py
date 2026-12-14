@@ -15,14 +15,17 @@ from typing import Any
 import pytest
 import yaml
 from scraper_engine import (
+    ESTADO_SAUDE,
     FakeFetcher,
+    HealthStore,
+    MemoriaHealthStore,
     ParamsError,
     VerticalRegistrada,
     executar_fonte,
     monta_buscas,
 )
 from scraper_engine.cli import CODIGO_POR_OUTCOME, main
-from scraper_engine.result import RunResult
+from scraper_engine.result import Requisicao, RunResult
 from scraper_engine.spec import parse_spec
 from scraper_engine.spec.models import SourceSpec
 
@@ -200,6 +203,125 @@ async def test_sem_fetcher_cria_curl_da_spec_e_fecha(monkeypatch: pytest.MonkeyP
     (curl,) = criados
     assert curl.kw == {"impersonate": spec.fetch.impersonate, "timeout_s": spec.fetch.timeout_s}
     assert curl.fechado
+
+
+# ------------------------------------------------------- HealthStore injetado (D106)
+
+
+class StoreEspiao(MemoriaHealthStore):
+    """Store em memória que anota ``registra_requisicao`` e se diz ``sqlite`` (D106 item 5)."""
+
+    estado_saude = "sqlite"
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.registros: list[tuple[str, str, float]] = []
+        self.concluidas: list[tuple[str, Requisicao]] = []
+
+    def registra_requisicao(self, fonte: str, dominio: str, em: float) -> None:
+        self.registros.append((fonte, dominio, em))
+        super().registra_requisicao(fonte, dominio, em)
+
+    def conclui_requisicao(self, fonte: str, requisicao: Requisicao) -> None:
+        self.concluidas.append((fonte, requisicao))
+
+
+HOST = "livraria.example"
+
+
+async def test_store_injetado_e_o_usado_e_o_estado_atravessa_chamadas() -> None:
+    spec, params = _spec(), {"genero": "ficcao"}
+    store: HealthStore = MemoriaHealthStore()
+    relogio = RelogioFalso()
+    rng = random.Random(3)  # noqa: S311
+    r1 = await executar_fonte(
+        spec,
+        params,
+        vertical=_vertical(),
+        fetcher=_fetcher(spec, params),
+        relogio=relogio,
+        rng=rng,
+        store=store,
+    )
+    assert r1.requisicoes, r1.erros
+    assert store.pacer(HOST).proxima_em > RELOGIO_FIXO.timestamp()
+    r2 = await executar_fonte(
+        spec,
+        params,
+        vertical=_vertical(),
+        fetcher=_fetcher(spec, params),
+        relogio=relogio,
+        rng=rng,
+        store=store,
+    )
+    total = len(r1.requisicoes) + len(r2.requisicoes)
+    assert r2.orcamento is not None
+    assert r2.orcamento["requisicoes_hora"][HOST] == total  # o orçamento por hora somou as duas
+    assert r2.orcamento["requisicoes_run"] == len(r2.requisicoes)  # o da run, não
+    assert store.requisicoes_desde(HOST, 0.0) == total
+
+
+async def test_sem_store_cada_chamada_tem_memoria_propria() -> None:
+    spec, params = _spec(), {"genero": "ficcao"}
+    relogio = RelogioFalso()
+    await executar_fonte(
+        spec, params, vertical=_vertical(), fetcher=_fetcher(spec, params), relogio=relogio
+    )
+    r2 = await executar_fonte(
+        spec, params, vertical=_vertical(), fetcher=_fetcher(spec, params), relogio=relogio
+    )
+    assert r2.orcamento is not None
+    assert r2.orcamento["requisicoes_hora"][HOST] == len(r2.requisicoes)
+    st = r2.estatisticas(fonte=spec.source, vertical=spec.vertical)
+    assert st["estado_saude"] == ESTADO_SAUDE == "memoria_do_processo"
+
+
+async def test_registra_requisicao_recebe_fonte_dominio_e_o_em_da_requisicao() -> None:
+    spec, params = _spec(), {"genero": "ficcao"}
+    store = StoreEspiao()
+    res = await executar_fonte(
+        spec,
+        params,
+        vertical=_vertical(),
+        fetcher=_fetcher(spec, params),
+        store=store,
+        **_sem_espera(),
+    )
+    assert res.requisicoes, res.erros
+    assert store.registros == [(spec.source, HOST, r.em) for r in res.requisicoes]
+    ems = [r.em for r in res.requisicoes]
+    assert ems == sorted(ems) and ems[0] >= RELOGIO_FIXO.timestamp()
+    assert "em" not in res.requisicoes[0].como_dict()  # nomes das estatísticas: D69
+
+
+async def test_conclui_requisicao_recebe_cada_requisicao_completa() -> None:
+    """D109: depois de cada tentativa o store recebe a ``Requisicao`` completa, na ordem."""
+    spec, params = _spec(), {"genero": "ficcao"}
+    store = StoreEspiao()
+    res = await executar_fonte(
+        spec,
+        params,
+        vertical=_vertical(),
+        fetcher=_fetcher(spec, params),
+        store=store,
+        **_sem_espera(),
+    )
+    assert res.requisicoes, res.erros
+    assert store.concluidas == [(spec.source, r) for r in res.requisicoes]
+    assert all(r.tipo and r.tentativa >= 1 for _, r in store.concluidas)
+
+
+async def test_estado_saude_das_estatisticas_vem_do_store() -> None:
+    spec, params = _spec(), {"genero": "ficcao"}
+    res = await executar_fonte(
+        spec,
+        params,
+        vertical=_vertical(),
+        fetcher=_fetcher(spec, params),
+        store=StoreEspiao(),
+        **_sem_espera(),
+    )
+    assert res.estatisticas(fonte=spec.source, vertical=spec.vertical)["estado_saude"] == "sqlite"
 
 
 # ------------------------------------------------------------------ estatísticas

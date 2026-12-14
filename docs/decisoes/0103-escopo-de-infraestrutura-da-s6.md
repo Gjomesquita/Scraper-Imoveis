@@ -19,3 +19,5 @@ A S6 deixou em aberto o dono do `HealthStore`, os campos de `parametros_json` e 
 ## Consequências
 
 Complementa D12, D15, D37, D38 e D70.
+
+> **Nota (2026-12-11):** o item 1 foi superado na S7: `requisicao_log` é gravado pelo `HealthStore` da plataforma a cada requisição (D109), e o fim da run só grava `ultimo_tipo`, `ultimo_ok_em` e `ultima_falha_em` (D106 item 6).

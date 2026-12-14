@@ -38,7 +38,8 @@ CODIGO_POR_OUTCOME: Mapping[Outcome, int] = {
     "skipped_budget": SAIDA_FALHA,
 }
 
-#: O que as estatísticas dizem sobre onde fica o estado de saúde (D70).
+#: O que as estatísticas dizem sobre onde fica o estado de saúde com o ``HealthStore`` padrão,
+#: em memória (D70, D75). Outro store informa o seu valor (``HealthStore.estado_saude``, D106).
 ESTADO_SAUDE = "memoria_do_processo"
 
 
@@ -46,12 +47,15 @@ ESTADO_SAUDE = "memoria_do_processo"
 class Requisicao:
     """Uma requisição feita pelo ``Guard`` (nomes da D69, como ``requisicao_log``).
 
-    ``status_http`` é nulo em erro de rede; ``tipo`` é um valor de ``Kind``; ``espera_s`` é o
-    tempo esperado antes da requisição (espaçamento e backoff); ``multiplicador`` é o do
-    espaçamento do domínio no momento da requisição.
+    ``em`` é o instante da requisição em epoch UTC (segundos, D106), o mesmo passado a
+    ``HealthStore.registra_requisicao``; ``status_http`` é nulo em erro de rede; ``tipo`` é um
+    valor de ``Kind``; ``espera_s`` é o tempo esperado antes da requisição (espaçamento e
+    backoff); ``multiplicador`` é o do espaçamento do domínio no momento da requisição.
+    ``em`` não sai em ``como_dict`` (os nomes das estatísticas são os da D69).
     """
 
     url: str
+    em: float
     status_http: int | None
     tipo: str
     duracao_ms: int | None
@@ -152,6 +156,9 @@ class RunResult:
     itens_ubiquos: list[Any] = field(default_factory=list)
     #: ``robots_policy`` da spec rodada (preenchido pelo ``Pipeline``); sai nas estatísticas.
     robots_policy: str = "strict"
+    #: Onde fica o estado de saúde: o ``estado_saude`` do ``HealthStore`` do ``Guard``
+    #: (preenchido pelo ``Pipeline``; sem ``Guard``, o padrão em memória). D75, D106.
+    estado_saude: str = ESTADO_SAUDE
 
     @property
     def n_paginas(self) -> int:
@@ -219,7 +226,7 @@ class RunResult:
             "codigo_saida": CODIGO_POR_OUTCOME[self.outcome],
             "stop_reason": self.stop_reason,
             "robots_policy": self.robots_policy,
-            "estado_saude": ESTADO_SAUDE,
+            "estado_saude": self.estado_saude,
             "n_paginas": self.n_paginas,
             "paginas": [
                 {

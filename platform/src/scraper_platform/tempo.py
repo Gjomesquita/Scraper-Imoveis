@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import re
 from datetime import UTC, datetime, timedelta
 
@@ -49,3 +50,16 @@ def normaliza_iso_z(valor: object) -> str | None:
 def menos_dias(momento: datetime, dias: int) -> str:
     """Texto do instante ``dias`` dias antes de ``momento`` (corte de retenção)."""
     return iso_z(momento - timedelta(days=dias))
+
+
+def iso_z_teto(epoch: float) -> str:
+    """Epoch (segundos) -> texto do banco, **arredondado para cima** ao segundo (D106 item 2).
+
+    Arredondar para cima nunca encurta uma espera (``proxima_em``, ``aberto_ate``).
+    """
+    return datetime.fromtimestamp(math.ceil(epoch), UTC).strftime(_FORMATO)
+
+
+def epoch_de_iso(valor: str) -> float:
+    """Texto do banco -> epoch UTC em segundos (o formato do ``Relogio`` do motor)."""
+    return datetime.strptime(valor, _FORMATO).replace(tzinfo=UTC).timestamp()

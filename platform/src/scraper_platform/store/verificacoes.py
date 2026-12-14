@@ -22,7 +22,7 @@ from scraper_platform.store.mapeamento import (
     mapear_item,
 )
 from scraper_platform.store.monitoramentos import OpcoesMonitoramento
-from scraper_platform.tempo import iso_z, normaliza_iso_z
+from scraper_platform.tempo import iso_z
 
 ORIGENS = ("agendada", "manual")
 
@@ -53,7 +53,6 @@ _TIPOS_REQUISICAO = frozenset(
         "layout_broken",
     }
 )
-_ESTADOS_DISJUNTOR = frozenset({"fechado", "aberto", "meio_aberto"})
 
 #: Descartes ``pos:`` que são defeito de dado, não filtro do usuário (D88, D102).
 _DEFEITOS_DE_DADO = ("finalidade_conflitante", "tipo_conflitante")
@@ -66,7 +65,9 @@ class ResultadoFonte:
     ``estatisticas`` segue a D63/D69/D75 (``n_paginas``, ``itens_brutos``,
     ``descartados_por_motivo``, ``disjuntor``...); ``itens`` estão no formato D51/D52;
     ``requisicoes`` têm os nomes da D69 (``tipo``, ``status_http``, ``duracao_ms``, ``bytes``,
-    ``tentativa``, ``espera_s``, ``multiplicador`` e, opcional, ``em``).
+    ``tentativa``, ``espera_s``, ``multiplicador``). Aqui elas só dão o ``ultimo_tipo`` de
+    ``fonte_saude``: as linhas de ``requisicao_log`` são gravadas pelo ``HealthStore`` da
+    plataforma durante a run (D109 item 4).
     """
 
     fonte_slug: str
@@ -341,7 +342,6 @@ def _grava(
             quedas += efeito == "queda_preco"
             reaparecidos += efeito == "reaparecido"
         _atualiza_saude(conn, fonte_id, res, t_agora)
-        _grava_requisicoes(conn, fonte_id, res, t_agora)
 
     total_invalidos = sum(invalidos.values())
     estatisticas = {
@@ -496,7 +496,9 @@ def _aplica_item(
             _evento(conn, mon_id, vid, anuncio_id, "queda_preco", queda, t)
             efeito = "queda_preco"
     conn.execute(
-        "UPDATE presenca SET ultima_vez = MAX(ultima_vez, ?), ultima_verificacao_id = ?,"
+        # D107 item 4: ``ultima_verificacao_id`` só avança.
+        "UPDATE presenca SET ultima_vez = MAX(ultima_vez, ?),"
+        " ultima_verificacao_id = MAX(ultima_verificacao_id, ?),"
         " ultima_oferta_id = ? WHERE monitoramento_id = ? AND anuncio_id = ?",
         (t, vid, oferta_id, mon_id, anuncio_id),
     )
@@ -612,74 +614,23 @@ def _evento(
 
 
 def _atualiza_saude(conn: sqlite3.Connection, fonte_id: int, res: ResultadoFonte, t: str) -> None:
-    """Resumo de ``fonte_saude`` ao fim da run (D103, item 1); o ``HealthStore`` é da S7."""
-    atual = conn.execute("SELECT * FROM fonte_saude WHERE fonte_id = ?", (fonte_id,)).fetchone()
-    estado = atual["estado"] if atual else "fechado"
-    falhas = atual["falhas_json"] if atual else "{}"
-    aberturas = atual["aberturas"] if atual else 0
-    aberto_ate = atual["aberto_ate"] if atual else None
-    ultimo_tipo = atual["ultimo_tipo"] if atual else None
-    ultimo_ok = atual["ultimo_ok_em"] if atual else None
-    ultima_falha = atual["ultima_falha_em"] if atual else None
-
-    disjuntor = res.estatisticas.get("disjuntor")
-    if isinstance(disjuntor, Mapping):
-        novo_estado = disjuntor.get("estado")
-        novo_ate = normaliza_iso_z(disjuntor.get("aberto_ate"))
-        valido = novo_estado in _ESTADOS_DISJUNTOR and (novo_estado != "aberto" or novo_ate)
-        if valido:
-            estado, aberto_ate = str(novo_estado), novo_ate
-            f = disjuntor.get("falhas")
-            falhas = json.dumps(dict(f) if isinstance(f, Mapping) else {}, sort_keys=True)
-            aberturas = _inteiro(disjuntor.get("aberturas"))
+    """Resumo de ``fonte_saude`` ao fim da run: só ``ultimo_tipo``, ``ultimo_ok_em`` e
+    ``ultima_falha_em`` (D106 item 6). As colunas do disjuntor são do ``HealthStore`` da
+    plataforma, e ``requisicao_log`` é gravado por ele a cada requisição (D109 item 4)."""
+    ultimo_tipo: str | None = None
     for req in reversed(list(res.requisicoes)):
         if req.get("tipo") in _TIPOS_REQUISICAO:
             ultimo_tipo = str(req["tipo"])
             break
-    if res.outcome in ("ok", "ok_empty_verified", "ok_empty_filtered"):
-        ultimo_ok = t
-    elif res.outcome in ("partial", "failed"):
-        ultima_falha = t
+    ultimo_ok = t if res.outcome in ("ok", "ok_empty_verified", "ok_empty_filtered") else None
+    ultima_falha = t if res.outcome in ("partial", "failed") else None
     conn.execute(
-        "INSERT INTO fonte_saude (fonte_id, estado, falhas_json, aberturas, aberto_ate,"
-        " ultimo_tipo, ultimo_ok_em, ultima_falha_em, atualizado_em)"
-        " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)"
-        " ON CONFLICT(fonte_id) DO UPDATE SET estado = excluded.estado,"
-        " falhas_json = excluded.falhas_json, aberturas = excluded.aberturas,"
-        " aberto_ate = excluded.aberto_ate, ultimo_tipo = excluded.ultimo_tipo,"
-        " ultimo_ok_em = excluded.ultimo_ok_em, ultima_falha_em = excluded.ultima_falha_em,"
+        "INSERT INTO fonte_saude (fonte_id, ultimo_tipo, ultimo_ok_em, ultima_falha_em,"
+        " atualizado_em) VALUES (?, ?, ?, ?, ?)"
+        " ON CONFLICT(fonte_id) DO UPDATE SET"
+        " ultimo_tipo = COALESCE(excluded.ultimo_tipo, fonte_saude.ultimo_tipo),"
+        " ultimo_ok_em = COALESCE(excluded.ultimo_ok_em, fonte_saude.ultimo_ok_em),"
+        " ultima_falha_em = COALESCE(excluded.ultima_falha_em, fonte_saude.ultima_falha_em),"
         " atualizado_em = excluded.atualizado_em",
-        (fonte_id, estado, falhas, aberturas, aberto_ate, ultimo_tipo, ultimo_ok, ultima_falha, t),
+        (fonte_id, ultimo_tipo, ultimo_ok, ultima_falha, t),
     )
-
-
-def _grava_requisicoes(
-    conn: sqlite3.Connection, fonte_id: int, res: ResultadoFonte, t: str
-) -> None:
-    for req in res.requisicoes:
-        tipo = req.get("tipo")
-        tentativa = req.get("tentativa")
-        if tipo not in _TIPOS_REQUISICAO or not isinstance(tentativa, int) or tentativa < 1:
-            continue
-        status_http = req.get("status_http")
-        if not (isinstance(status_http, int) and 100 <= status_http <= 599):
-            status_http = None
-        multiplicador = req.get("multiplicador")
-        espera = req.get("espera_s")
-        conn.execute(
-            "INSERT INTO requisicao_log (em, fonte_id, status_http, tipo, duracao_ms, bytes,"
-            " tentativa, espera_s, multiplicador) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            (
-                normaliza_iso_z(req.get("em")) or t,
-                fonte_id,
-                status_http,
-                tipo,
-                _inteiro(req.get("duracao_ms")) if req.get("duracao_ms") is not None else None,
-                _inteiro(req.get("bytes")) if req.get("bytes") is not None else None,
-                tentativa,
-                float(espera) if isinstance(espera, int | float) and espera >= 0 else None,
-                float(multiplicador)
-                if isinstance(multiplicador, int | float) and multiplicador > 0
-                else None,
-            ),
-        )

@@ -112,6 +112,23 @@ def mon(conn: sqlite3.Connection) -> int:
     )
 
 
+class RelogioFalso:
+    """Relógio do ``Guard`` parado em ``inicio``; ``dormir`` avança sem esperar (D108 item 10).
+
+    O espaçamento e o disjuntor ficam no banco (D106): com o relógio real, a segunda rodada
+    esperaria de verdade o atraso gravado pela primeira.
+    """
+
+    def __init__(self, inicio: datetime) -> None:
+        self.t = inicio.timestamp()
+
+    def agora(self) -> float:
+        return self.t
+
+    async def dormir(self, segundos: float) -> None:
+        self.t += max(0.0, segundos)
+
+
 def roda(
     conn: sqlite3.Connection, mon: int, corpo: bytes | None, minutos: int
 ) -> tuple[ResumoVerificacao, FakeFetcher]:
@@ -124,6 +141,7 @@ def roda(
         agora=em(minutos),
         fetcher=fetcher,
         clock=lambda: em(minutos),
+        relogio=RelogioFalso(em(minutos)),
     )
     return resumo, fetcher
 
@@ -199,7 +217,8 @@ def test_baseline_silencioso_e_depois_so_o_que_mudou(conn: sqlite3.Connection, m
     assert (r1.novos, r1.quedas, r1.reaparecidos, r1.itens_invalidos) == (0, 0, 0, 0)
     assert listar_eventos(conn, mon) == []
     assert conn.execute("SELECT COUNT(*) FROM presenca").fetchone()[0] == 5
-    # D103 item 1: o resumo de saúde e o log de requisições são gravados ao fim da run.
+    # D109: o log de requisições é gravado pelo HealthStore da plataforma durante a run; o
+    # resumo de saúde, ao fim dela (D106 item 6).
     assert conn.execute("SELECT COUNT(*) FROM requisicao_log").fetchone()[0] == 1
     saude = conn.execute("SELECT estado, ultimo_tipo, ultimo_ok_em FROM fonte_saude").fetchone()
     assert (saude["estado"], saude["ultimo_tipo"], saude["ultimo_ok_em"]) == (

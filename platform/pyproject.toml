@@ -4,7 +4,13 @@ version = "0.1.0"
 description = "Plataforma (API, agendador, notificações) agnóstica de vertical; depende só do motor."
 requires-python = ">=3.11"
 license = "Apache-2.0"
-dependencies = ["scraper-engine"]
+dependencies = [
+    "apscheduler>=3.11,<4",
+    "scraper-engine",
+]
+
+[project.scripts]
+scraper-platform = "scraper_platform.cli:main"
 
 [tool.uv.sources]
 scraper-engine = { workspace = true }
