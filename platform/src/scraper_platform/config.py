@@ -3,7 +3,7 @@
 Variáveis usadas: ``IMOVEIS_DB_PATH``, ``IMOVEIS_SCHEDULER_ENABLED`` e, desde a S8 (D11, D112),
 ``IMOVEIS_API_TOKEN``, ``IMOVEIS_CORS_ORIGINS``, ``IMOVEIS_HOST`` e ``IMOVEIS_PORT``, e desde a
 D122, ``IMOVEIS_AUTH``; desde a S10 (D124 item 7), as do Web Push: ``IMOVEIS_VAPID_PRIVATE_KEY`` e
-``IMOVEIS_VAPID_SUBJECT``.
+``IMOVEIS_VAPID_SUBJECT``; desde a S11 (D125 item 1), ``IMOVEIS_WEB_DIR``.
 ``IMOVEIS_TZ`` não é usada (D108 item 1). As do motor (``IMOVEIS_FETCH_PROFILE``,
 ``IMOVEIS_SPEC_DIRS``...) ficam para quando houver uso. O arquivo ``.env`` não é lido aqui: as
 variáveis vêm do ambiente do processo (D110 item 5, D112 item 1).
@@ -77,6 +77,11 @@ def _autenticacao(valor: str | None) -> Autenticacao:
     raise ConfigError(f"IMOVEIS_AUTH={valor!r}: use token ou desligada")
 
 
+def _pasta(valor: str | None) -> Path | None:
+    v = (valor or "").strip()
+    return Path(v) if v else None
+
+
 def confere_token(token: str) -> None:
     """Token obrigatório, com pelo menos ``TOKEN_MINIMO`` caracteres (D112 item 2)."""
     if not token:
@@ -104,6 +109,12 @@ class Config:
     vapid_private_key: str = field(default="", repr=False)
     #: Assunto (``sub``) do VAPID: ``mailto:...`` ou ``https://...``.
     vapid_subject: str = ""
+    #: Pasta do front compilado, servido pela API na mesma origem (D125 item 1); ``None`` =
+    #: a API não serve arquivos.
+    web_dir: Path | None = None
+    #: A porta foi publicada só em 127.0.0.1 (imagem Docker, D126 item 1): ``desligada`` vale
+    #: mesmo com ``host`` 0.0.0.0.
+    publicacao_local: bool = False
 
     @classmethod
     def do_ambiente(cls, ambiente: Mapping[str, str] | None = None) -> Config:
@@ -122,17 +133,36 @@ class Config:
             autenticacao=_autenticacao(env.get("IMOVEIS_AUTH")),
             vapid_private_key=(env.get("IMOVEIS_VAPID_PRIVATE_KEY") or "").strip(),
             vapid_subject=(env.get("IMOVEIS_VAPID_SUBJECT") or "").strip(),
+            web_dir=_pasta(env.get("IMOVEIS_WEB_DIR")),
+            publicacao_local=_booleano(
+                "IMOVEIS_PUBLICACAO_LOCAL", env.get("IMOVEIS_PUBLICACAO_LOCAL"), False
+            ),
         )
 
 
 def confere_autenticacao(config: Config) -> None:
     """Token válido no modo ``token`` (D112 item 2, D122 item 5); no ``desligada``, a API só
-    pode escutar nesta máquina (D122 item 2)."""
+    pode escutar nesta máquina (D122 item 2) ou estar publicada só nela (D126 item 1)."""
     if config.autenticacao == "token":
         confere_token(config.api_token)
+        return
+    if config.publicacao_local:
         return
     if config.host.strip().lower() not in HOSTS_LOCAIS:
         raise ConfigError(
             f"IMOVEIS_AUTH=desligada só vale com IMOVEIS_HOST em 127.0.0.1, ::1 ou localhost "
-            f"(está {config.host!r}); para aceitar pedidos de fora, use IMOVEIS_AUTH=token"
+            f"(está {config.host!r}) ou com IMOVEIS_PUBLICACAO_LOCAL=true; para aceitar pedidos "
+            "de fora, use IMOVEIS_AUTH=token"
+        )
+
+
+def confere_web(config: Config) -> None:
+    """Com ``IMOVEIS_WEB_DIR``, a pasta tem de existir e ter o ``index.html`` do front (D125
+    item 1)."""
+    if config.web_dir is None:
+        return
+    if not (config.web_dir / "index.html").is_file():
+        raise ConfigError(
+            f"IMOVEIS_WEB_DIR={str(config.web_dir)!r}: pasta sem index.html; aponte para a "
+            "saída do `npm run build` (web/dist) ou deixe vazia"
         )

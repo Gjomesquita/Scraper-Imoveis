@@ -7,7 +7,8 @@ O banco vem de ``IMOVEIS_DB_PATH`` (ou ``--db``); o agendador só sobe com
 ``IMOVEIS_PORT``, e recusa banco não migrado e configuração de autenticação inválida (no modo
 ``token``, token ausente ou curto; no ``desligada``, ``IMOVEIS_HOST`` fora desta máquina, D122);
 não sincroniza o catálogo. ``servir`` e ``agendador`` recusam chave VAPID inválida ou sem
-assunto; sem chave, sobem com o push desligado (D124 item 7).
+assunto; sem chave, sobem com o push desligado (D124 item 7). Com ``IMOVEIS_WEB_DIR``, ``servir``
+serve também o front compilado e recusa a pasta sem ``index.html`` (D125 item 1).
 
 ``gerar-vapid`` imprime um par novo de chaves VAPID: a linha da privada, pronta para o ambiente,
 e a pública num comentário (a API a serve em ``GET /push/chave``; não é preciso copiá-la).
@@ -35,7 +36,7 @@ from scraper_engine import GRUPO_VERTICAIS
 from scraper_platform.agendador import confere_banco_migrado, rodar_agendador
 from scraper_platform.api import create_app
 from scraper_platform.catalogo_motor import sincronizar_catalogo_da_vertical
-from scraper_platform.config import Config, ConfigError, confere_autenticacao
+from scraper_platform.config import Config, ConfigError, confere_autenticacao, confere_web
 from scraper_platform.db import abrir, migrar
 from scraper_platform.notificacoes import confere_vapid, gerar_par_vapid
 from scraper_platform.tempo import agora_utc
@@ -129,6 +130,7 @@ def _servir(config: Config) -> int:
     try:
         confere_autenticacao(config)  # D112 item 2, D122 itens 2 e 5
         confere_vapid(config)  # D124 item 7
+        confere_web(config)  # D125 item 1
     except ConfigError as exc:
         _diz(f"configuração inválida: {exc}", file=sys.stderr)
         return 1

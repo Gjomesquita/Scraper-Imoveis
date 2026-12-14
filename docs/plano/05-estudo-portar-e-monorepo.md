@@ -330,6 +330,8 @@ verticals -/-> platform
 
 > **Nota (2026-12-12):** na S8 entram `servir` (no lugar de `serve`) e `gerar-token` (D112 item 11); o agendador roda dentro do `servir` quando `IMOVEIS_SCHEDULER_ENABLED=true`, ou sozinho pelo comando `agendador` (D111). Não há `pydantic-settings` nem leitura de `.env` (D110, D112 item 1). `parametros_json` é um objeto (D77), não uma lista de blocos.
 
+> **Nota (2026-12-14, S11):** a fatia 11 segue a D125: um só serviço, com a API servindo o front na mesma origem (o esboço de dois serviços da seção 2.7 fica superado).
+
 > **Nota (2026-12-13, S10):** a fatia 10 segue a D124: a tabela é a `push_assinatura` da migração, sem `kind`; textos num `notificacao.yaml` da vertical; deep-link `/?monitoramento={id}`.
 
 > **Nota (2026-12-12, S9):** o front segue D114 e D115: dicas `x-ui` no modelo da vertical (não em `uiHints.ts` do front); sem `uf_multi`; push só na S10; versões de React, Mantine e TypeScript são as do lock (D33, D43), não as da tabela deste estudo; `search_params`, `compra` e `comercial` foram superados por D77, D79 e D92.
