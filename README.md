@@ -18,6 +18,8 @@ Requisitos: [Docker Desktop](https://www.docker.com/products/docker-desktop/) (n
 
 2. **Gere o token de acesso** e cole o resultado em `IMOVEIS_API_TOKEN=` no `.env`. O token é a senha da página e da API; guarde-o.
 
+   Se só você usa este computador, dá para dispensar o token: ponha `IMOVEIS_AUTH=desligada` no `.env`. A página e a API passam a atender sem senha, mas só pedidos desta máquina (D126). Não troque o `127.0.0.1` da porta no `docker-compose.yml`: com o token desligado, a API ficaria aberta na rede.
+
    ```powershell
    docker compose run --rm app gerar-token
    ```

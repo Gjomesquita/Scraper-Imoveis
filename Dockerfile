@@ -51,10 +51,11 @@ ENV PATH=/app/.venv/bin:$PATH \
     IMOVEIS_PORT=8000 \
     IMOVEIS_DB_PATH=/data/imoveis.db \
     IMOVEIS_WEB_DIR=/app/web \
-    IMOVEIS_SCHEDULER_ENABLED=true
+    IMOVEIS_SCHEDULER_ENABLED=true \
+    IMOVEIS_PUBLICACAO_LOCAL=true
 USER app
 WORKDIR /app
 EXPOSE 8000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --retries=3 \
-    CMD ["python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=4)"]
+    CMD ["python", "-c", "import os, urllib.request; urllib.request.urlopen('http://127.0.0.1:%s/health' % os.environ.get('IMOVEIS_PORT', '8000'), timeout=4)"]
 ENTRYPOINT ["entrypoint.sh"]

@@ -11,10 +11,15 @@ services:
     build: .
     restart: unless-stopped
     ports:
-      # Só esta máquina (D11, D125 item 4); o número vem de IMOVEIS_PORT (padrão 8000).
-      - "127.0.0.1:${IMOVEIS_PORT:-8000}:8000"
+      # Só esta máquina (D11, D125 item 4); o número vem de IMOVEIS_PORT (padrão 8000) e é o
+      # mesmo dentro do contêiner, para o filtro de Host do modo sem token (D126 item 2).
+      # NÃO troque 127.0.0.1 por 0.0.0.0: com IMOVEIS_AUTH=desligada a API ficaria aberta na
+      # rede sem token (a imagem fixa IMOVEIS_PUBLICACAO_LOCAL=true, D126).
+      - "127.0.0.1:${IMOVEIS_PORT:-8000}:${IMOVEIS_PORT:-8000}"
     environment:
-      # Obrigatório: a API escuta em 0.0.0.0 dentro do contêiner (D122, D125 item 5).
+      IMOVEIS_PORT: ${IMOVEIS_PORT:-8000}
+      # token (padrão, exige IMOVEIS_API_TOKEN) ou desligada (sem token; só esta máquina, D126).
+      IMOVEIS_AUTH: ${IMOVEIS_AUTH:-token}
       IMOVEIS_API_TOKEN: ${IMOVEIS_API_TOKEN:-}
       # Web Push (D124); chave vazia = push desligado.
       IMOVEIS_VAPID_PRIVATE_KEY: ${IMOVEIS_VAPID_PRIVATE_KEY:-}

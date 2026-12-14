@@ -125,3 +125,4 @@ As quatro que o plano de bootstrap exige antes do código, todas já decididas:
 | D123 | [Filtros de cidade e tipo na lista de ofertas](0123-filtros-de-cidade-e-tipo-nas-ofertas.md) | Decidido |
 | D124 | [Notificações push (S10)](0124-notificacoes-push.md) | Decidido |
 | D125 | [Empacotamento com Docker (S11)](0125-empacotamento-docker.md) | Decidido |
+| D126 | [Token opcional no Docker com porta só local](0126-token-opcional-no-docker.md) | Decidido |

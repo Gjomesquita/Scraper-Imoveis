@@ -112,6 +112,9 @@ class Config:
     #: Pasta do front compilado, servido pela API na mesma origem (D125 item 1); ``None`` =
     #: a API não serve arquivos.
     web_dir: Path | None = None
+    #: A porta foi publicada só em 127.0.0.1 (imagem Docker, D126 item 1): ``desligada`` vale
+    #: mesmo com ``host`` 0.0.0.0.
+    publicacao_local: bool = False
 
     @classmethod
     def do_ambiente(cls, ambiente: Mapping[str, str] | None = None) -> Config:
@@ -131,19 +134,25 @@ class Config:
             vapid_private_key=(env.get("IMOVEIS_VAPID_PRIVATE_KEY") or "").strip(),
             vapid_subject=(env.get("IMOVEIS_VAPID_SUBJECT") or "").strip(),
             web_dir=_pasta(env.get("IMOVEIS_WEB_DIR")),
+            publicacao_local=_booleano(
+                "IMOVEIS_PUBLICACAO_LOCAL", env.get("IMOVEIS_PUBLICACAO_LOCAL"), False
+            ),
         )
 
 
 def confere_autenticacao(config: Config) -> None:
     """Token válido no modo ``token`` (D112 item 2, D122 item 5); no ``desligada``, a API só
-    pode escutar nesta máquina (D122 item 2)."""
+    pode escutar nesta máquina (D122 item 2) ou estar publicada só nela (D126 item 1)."""
     if config.autenticacao == "token":
         confere_token(config.api_token)
+        return
+    if config.publicacao_local:
         return
     if config.host.strip().lower() not in HOSTS_LOCAIS:
         raise ConfigError(
             f"IMOVEIS_AUTH=desligada só vale com IMOVEIS_HOST em 127.0.0.1, ::1 ou localhost "
-            f"(está {config.host!r}); para aceitar pedidos de fora, use IMOVEIS_AUTH=token"
+            f"(está {config.host!r}) ou com IMOVEIS_PUBLICACAO_LOCAL=true; para aceitar pedidos "
+            "de fora, use IMOVEIS_AUTH=token"
         )
 
 

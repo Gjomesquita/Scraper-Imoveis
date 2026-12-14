@@ -43,3 +43,5 @@ O que ele protege hoje é a API contra pedidos vindos de outros sites abertos no
 - Complementa D11, D29, D112, D115 e D117.
 
 > **Nota (2026-12-14, D125):** no Docker o token é obrigatório; a pendência da S11 foi resolvida pela D125 item 5.
+
+> **Nota (2026-12-14, D126):** no Docker com porta só local, `desligada` vale com `IMOVEIS_PUBLICACAO_LOCAL`; a origem do próprio app passa a ser aceita no modo `desligada`.

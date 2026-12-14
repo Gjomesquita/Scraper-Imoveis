@@ -102,6 +102,12 @@ def hosts_desta_maquina(porta: int) -> frozenset[str]:
     return frozenset(aceitos)
 
 
+def origens_desta_maquina(porta: int) -> frozenset[str]:
+    """Origens do próprio app no modo ``desligada`` (D126 item 4): o front servido pela API
+    manda ``Origin`` igual ao endereço dela."""
+    return frozenset(f"http://{h}" for h in hosts_desta_maquina(porta))
+
+
 class SoDestaMaquina:
     """Middleware ASGI do modo ``desligada`` (D122 item 3): 403 para ``Host`` de fora desta
     máquina ou ``Origin`` fora das origens do CORS; sem ``Origin``, o pedido passa."""
@@ -172,7 +178,7 @@ def create_app(config: Config, *, recursos: Recursos | None = None) -> FastAPI:
     if config.autenticacao == "desligada":
         log.warning(
             "IMOVEIS_AUTH=desligada: API sem token; só aceita pedidos desta máquina "
-            "(Host local na porta %d e origens de IMOVEIS_CORS_ORIGINS)",
+            "(Host local na porta %d; origens: a do app e as de IMOVEIS_CORS_ORIGINS)",
             config.port,
         )
 
@@ -231,7 +237,7 @@ def create_app(config: Config, *, recursos: Recursos | None = None) -> FastAPI:
         app.add_middleware(
             SoDestaMaquina,
             hosts=hosts_desta_maquina(config.port),
-            origens=frozenset(config.cors_origins),
+            origens=frozenset(config.cors_origins) | origens_desta_maquina(config.port),
         )
     app.add_middleware(
         CORSMiddleware,

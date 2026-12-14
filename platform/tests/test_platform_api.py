@@ -405,7 +405,7 @@ def test_desligada_so_aceita_origens_do_cors(cliente_local: Cliente) -> None:
         "http://intruso.test",
         "null",
         f"{ORIGEM}.intruso.test",
-        "http://127.0.0.1:8000",
+        "http://127.0.0.1:9999",
     ):
         for metodo, caminho in (
             ("GET", "/monitoramentos"),
@@ -448,6 +448,32 @@ def test_create_app_desligada_recusa_host_de_fora(caminho_banco: Path, host: str
         create_app(
             Config(db_path=caminho_banco, api_token=TOKEN, host=host, autenticacao="desligada")
         )
+
+
+@pytest.mark.parametrize("host", ["0.0.0.0", "::"])  # noqa: S104
+def test_create_app_desligada_com_publicacao_local_aceita_host_de_fora(
+    caminho_banco: Path, host: str
+) -> None:
+    """D126 item 1: a imagem Docker publica a porta só em 127.0.0.1."""
+    create_app(
+        Config(db_path=caminho_banco, host=host, autenticacao="desligada", publicacao_local=True)
+    )
+
+
+def test_publicacao_local_lida_do_ambiente() -> None:
+    assert Config.do_ambiente({}).publicacao_local is False
+    assert Config.do_ambiente({"IMOVEIS_PUBLICACAO_LOCAL": "true"}).publicacao_local is True
+    with pytest.raises(ConfigError, match="IMOVEIS_PUBLICACAO_LOCAL"):
+        Config.do_ambiente({"IMOVEIS_PUBLICACAO_LOCAL": "talvez"})
+
+
+def test_desligada_aceita_a_origem_do_proprio_app(cliente_local: Cliente) -> None:
+    """D126 item 4: o front servido pela API manda Origin igual ao endereço dela."""
+    c = cliente_local()
+    for origem in ("http://127.0.0.1:8000", "http://localhost:8000", "http://[::1]:8000"):
+        r = c.post("/monitoramentos/999/executar", headers={"Origin": origem})
+        assert r.status_code != 403, (origem, r.status_code)
+    assert c.get("/monitoramentos", headers={"Origin": "http://localhost:8001"}).status_code == 403
 
 
 # ---------------------------------------------------------------- verticais
