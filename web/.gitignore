@@ -1,0 +1,9 @@
+# Dependências e saída de build do front
+node_modules/
+dist/
+
+# Cache incremental do TypeScript (tsc -b)
+*.tsbuildinfo
+
+# Cobertura de testes
+coverage/

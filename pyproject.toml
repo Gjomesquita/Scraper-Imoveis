@@ -1,0 +1,67 @@
+# Projeto raiz do workspace uv: ponto de composição (instala os três pacotes) e
+# concentra a configuração das ferramentas (pytest, ruff, mypy). NÃO é publicável.
+[project]
+name = "scraper-searcher"
+version = "0.0.0"
+description = "Monorepo do Scraper Searcher: motor de scraping, plataforma e verticais."
+requires-python = ">=3.11"
+license = "Apache-2.0"
+dependencies = ["scraper-engine", "scraper-platform", "scraper-imoveis"]
+
+[tool.uv]
+# A raiz não é um pacote instalável; só compõe os membros do workspace.
+package = false
+
+[tool.uv.workspace]
+members = ["engine", "platform", "verticals/*"]
+
+[tool.uv.sources]
+scraper-engine = { workspace = true }
+scraper-platform = { workspace = true }
+scraper-imoveis = { workspace = true }
+
+[dependency-groups]
+dev = ["pytest>=9.2", "pytest-asyncio>=1.5", "ruff>=0.17", "mypy>=2.4"]
+
+# ---------------------------------------------------------------- pytest
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+# importlib evita colisão de nomes de módulos de teste entre pacotes.
+addopts = "-ra -m 'not live' --import-mode=importlib"
+markers = ["live: faz requisições reais a sites; só local, manual e com autorização"]
+testpaths = ["engine/tests", "platform/tests", "verticals/imoveis/tests", "tests"]
+# Permite que tests/ importe scripts/check_architecture.py.
+pythonpath = ["scripts"]
+
+# ---------------------------------------------------------------- ruff
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+extend-exclude = ["docs", "web"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "ASYNC", "S", "T20"] # T20 proíbe print
+
+[tool.ruff.lint.per-file-ignores]
+# assert é o idioma do pytest.
+"**/tests/**" = ["S101"]
+"tests/**" = ["S101"]
+
+# ---------------------------------------------------------------- mypy
+# Rodado em dois comandos (ver CONTRIBUTING.md): `--strict` no engine e o padrão no resto.
+[tool.mypy]
+python_version = "3.11"
+files = [
+  "engine/src",
+  "engine/tests",
+  "platform/src",
+  "platform/tests",
+  "verticals/imoveis/src",
+  "verticals/imoveis/tests",
+  "tests",
+  "scripts",
+]
+mypy_path = "scripts"
+exclude = ["^docs/", "^web/"]
+warn_unused_configs = true

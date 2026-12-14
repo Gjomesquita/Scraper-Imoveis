@@ -37,3 +37,11 @@ As quatro que o plano de bootstrap exige antes do código, todas já decididas:
 - Interface: PWA mantida (D22); PWA apenas ou app nativo segue em aberto.
 - Rodada autorizada de requisições à OLX (terrenos, comércio, cidade, latência).
 - Repetir a verificação de conectividade no servidor final (D10).
+
+## Decisões a partir da D42
+
+| # | Título | Estado |
+| --- | --- | --- |
+| D42 | [Nomes das distribuições do workspace](0042-nomes-das-distribuicoes.md) | Decidido |
+| D43 | [Vite na versão mais atual, React e Mantine nas do Busca-rodas](0043-versao-do-vite.md) | Decidido |
+| D44 | [Build backend `hatchling` e versões do Python](0044-build-backend-e-python.md) | Decidido |

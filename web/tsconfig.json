@@ -1,0 +1,5 @@
+{
+  // Raiz do build incremental (tsc -b): o código do app e os arquivos de configuração do Node.
+  "files": [],
+  "references": [{ "path": "./tsconfig.app.json" }, { "path": "./tsconfig.node.json" }]
+}
