@@ -12,11 +12,14 @@ byte a byte. Regras (``docs/plano/08-proposta-anonimizacao-fixtures.md``):
 4. só a primeira foto, com URL trocada por ``https://img.fixture.invalid/<n>.jpg|.webp``;
 5. slots de publicidade (sem ``listId``) ficam só com ``advertisingId`` trocado por marcador;
 6. (D93) o nome da construtora (``property_developer_name``) é texto livre: o valor vira
-   ``[CONSTRUTORA]`` e o nome some do título; ``canonicalUrl`` (só no lote de 2026-12-10)
-   mantém o caminho e troca o host por ``*.fixture.invalid``.
+   ``[CONSTRUTORA]`` e o nome some do título; ``canonicalUrl`` (só nos lotes ao vivo)
+   mantém o caminho e troca o host por ``*.fixture.invalid``;
+7. (D121) a marca de expansão da região (``expansionLoc``, só no lote de 2026-12-12) fica só
+   com ``index``.
 
-O ``regerar`` processa primeiro o lote das PoCs (D41) e depois o lote da verificação ao vivo
-de 2026-12-10 (D93), continuando a mesma tabela de ids: as fixtures do primeiro lote não mudam.
+O ``regerar`` processa primeiro o lote das PoCs (D41), depois o lote da verificação ao vivo
+de 2026-12-10 (D93) e por fim o de 2026-12-12 (nível cidade, D121), continuando a mesma tabela
+de ids: as fixtures dos lotes anteriores não mudam.
 
 Uso (a partir da raiz do repositório)::
 
@@ -108,7 +111,11 @@ CAMPOS_TOPO: tuple[str, ...] = (
     "pageType",
     # D93: URL canônica da página servida (D90), com o host trocado por ``*.fixture.invalid``.
     "canonicalUrl",
+    # D121: marca de expansão da região (só com ``CAMPOS_EXPANSAO``).
+    "expansionLoc",
 )
+#: ``expansionLoc`` só com o índice onde a expansão começa (D121); título e texto saem.
+CAMPOS_EXPANSAO: tuple[str, ...] = ("index",)
 
 # ----------------------------------------------------------------- limpeza de texto livre
 
@@ -255,6 +262,19 @@ class PaginaBruta:
     indice: int | None
     categoria: str | None
     canonica: str | None = None
+    #: ``expansionLoc`` (D121), só com ``CAMPOS_EXPANSAO``; nulo sem a chave.
+    expansao: dict[str, Any] | None = None
+
+
+def _expansao(texto: str) -> dict[str, Any] | None:
+    m = re.search(r'"expansionLoc":\{', texto)
+    if not m:
+        return None
+    try:
+        obj, _ = _DECODER.raw_decode(texto, m.end() - 1)
+    except json.JSONDecodeError:
+        return None
+    return {c: obj[c] for c in CAMPOS_EXPANSAO if c in obj} if isinstance(obj, dict) else None
 
 
 def ler_pagina(html: str) -> PaginaBruta:
@@ -268,6 +288,7 @@ def ler_pagina(html: str) -> PaginaBruta:
         indice=_inteiro(texto, "pageIndex"),
         categoria=cat.group(1) if cat else None,
         canonica=canonica.group(1) if canonica else None,
+        expansao=_expansao(texto),
     )
 
 
@@ -415,10 +436,12 @@ def montar_html(
     indice: int | None,
     categoria: str | None,
     canonica: str | None = None,
+    expansao: Mapping[str, Any] | None = None,
 ) -> str:
     """HTML mínimo com o payload no formato ``self.__next_f.push([1,"<JSON escapado>"])``.
 
-    ``canonica`` (já reescrita) só entra quando dada: o lote das PoCs não a leva.
+    ``canonica`` (já reescrita) só entra quando dada: o lote das PoCs não a leva. ``expansao``
+    (D121) também só entra quando dada.
     """
     props: dict[str, Any] = {"ads": list(ads)}
     if indice is not None:
@@ -433,6 +456,8 @@ def montar_html(
     props["pageType"] = "listing"
     if canonica is not None:
         props["canonicalUrl"] = canonica
+    if expansao is not None:
+        props["expansionLoc"] = {c: expansao[c] for c in CAMPOS_EXPANSAO if c in expansao}
     arvore = ["$", "main", None, {"children": ["$", "$L38", None, props]}]
     linha = "20:" + json.dumps(arvore, ensure_ascii=False, separators=(",", ":")) + "\n"
     # String JSON escapada, sem as aspas externas; "</" escapado para não fechar o <script>.
@@ -539,6 +564,7 @@ def reduzir_html(
         canonica=(
             reescrever_canonica(pagina.canonica) if manter_canonica and pagina.canonica else None
         ),
+        expansao=pagina.expansao,
     )
     meta = montar_meta(
         caso=caso,
@@ -965,6 +991,8 @@ def regerar(raiz_docs: Path, pasta_saida: Path, pasta_raw: Path) -> int:
         gravar_fixture(pasta_saida / caso.nome, resultado.html, resultado.meta)
     # D93: o lote ao vivo vem DEPOIS, continuando a tabela (o primeiro lote não muda).
     erros += regerar_ao_vivo(pasta_raw / PASTA_AO_VIVO, pasta_saida, tabela)
+    # D121: o lote de 2026-12-12 (nível cidade) vem por último, continuando a tabela.
+    erros += regerar_cidade(pasta_raw / PASTA_CIDADE, pasta_saida, tabela)
     gravar_tabela(pasta_raw / "tabela_ids.json", tabela)
     log.info("tabela real->fixture: %d ids em %s", len(tabela), pasta_raw / "tabela_ids.json")
     return 1 if erros else 0
@@ -1122,6 +1150,126 @@ def regerar_ao_vivo(pasta: Path, pasta_saida: Path, tabela: Tabela) -> int:
             resultado.slots,
             resultado.meta["pagina"],
             len(resultado.meta["ids_injetados"]),
+        )
+        if entrada.saida:
+            gravar_fixture(pasta_saida / entrada.saida, resultado.html, resultado.meta)
+    return erros
+
+
+# ----------------------------------------------------------------- lote por cidade (D121)
+
+DATA_CAPTURA_CIDADE = "2026-12-12"
+#: Pasta do lote dentro de ``fixtures/raw/`` (fora do git).
+PASTA_CIDADE = "live-2026-12-12-cidade"
+#: Seção da ficha da fonte que descreve cada página do lote.
+FICHA_CIDADE = "docs/fontes/olx-imoveis.md, seção 'Verificação de 2026-12-12'"
+
+
+@dataclass(frozen=True)
+class EntradaCidade:
+    """Uma página do lote por cidade: ``caso`` é o número da linha em ``relatorio.jsonl``.
+    ``saida`` vazio = só entra na tabela de ids."""
+
+    arquivo: str  # relativo a fixtures/raw/live-2026-12-12-cidade
+    caso: int
+    saida: str = ""
+    descricao: str = ""
+    exercita: tuple[str, ...] = ()
+
+
+#: Na ordem da captura: define a ordem dos ids novos. A 6ª (308, sem payload) fica de fora.
+LOTE_CIDADE: tuple[EntradaCidade, ...] = (
+    EntradaCidade("01_guarulhos_casas.html", 1),
+    EntradaCidade(
+        "02_sao_bento_casas.html",
+        2,
+        "cidade_sem_expansao",
+        "Página 1 de casas à venda de uma cidade pequena (SP, totalOfAds 105): 50 itens, todos "
+        "da cidade pedida, sem expansionLoc.",
+        (
+            "D121 item 1: caminho /{finalidade}/{tipo}/estado-{uf}/{cidade} respeitado",
+            "D121 item 3: contraste, sem a marca de expansão a paginação segue",
+            "D90: contraste, canonicalUrl igual ao caminho pedido",
+        ),
+    ),
+    EntradaCidade("03_sto_antonio_terrenos.html", 3),
+    EntradaCidade(
+        "04_paraisopolis_casas.html",
+        4,
+        "cidade_com_expansao",
+        "Página 1 de casas à venda de uma cidade pequena (MG) com expansionLoc (index 22): 22 "
+        "itens da cidade pedida e depois 28 de cidades próximas; totalOfAds do conjunto "
+        "expandido.",
+        (
+            "D121 item 3: a página com expansionLoc é a última da busca",
+            "D121 item 1, D120 item 2: os itens depois do índice da expansão são de outras "
+            "cidades e saem pelo filtro de cidade (cidade_diferente)",
+        ),
+    ),
+    EntradaCidade("05_sapucai_mirim_terrenos.html", 5),
+)
+
+
+def urls_do_lote_cidade(pasta: Path) -> dict[int, str]:
+    """Número do caso -> URL pedida, lidos de ``relatorio.jsonl``."""
+    urls: dict[int, str] = {}
+    for linha in (pasta / "relatorio.jsonl").read_text(encoding="utf-8").splitlines():
+        if linha.strip():
+            registro = json.loads(linha)
+            urls[int(registro["caso"])] = str(registro["url"])
+    return urls
+
+
+def _extras_cidade(
+    entrada: EntradaCidade, pagina: PaginaBruta, tabela: Tabela, url: str | None
+) -> dict[str, Any]:
+    itens = [i for i in pagina.ads if id_real(i) is not None]
+    consulta = dict(parse_qsl(urlsplit(url).query)) if url else {}
+    municipios = [str((i.get("locationDetails") or {}).get("municipality") or "") for i in itens]
+    indice = pagina.expansao.get("index") if pagina.expansao else None
+    return {
+        "origem": f"página inteira capturada ao vivo ({FICHA_CIDADE})",
+        "pagina_pedida": int(consulta.get("o", "1")),
+        "caminho_canonico": urlsplit(pagina.canonica).path if pagina.canonica else None,
+        "exercita": list(entrada.exercita),
+        "indice_expansao": indice,
+        "itens_da_cidade_pedida": sum(1 for m in municipios if municipios and m == municipios[0]),
+        "ids_injetados": [
+            tabela[id_real(i) or 0] for i in itens if PROPRIEDADE_CONSTRUTORA in props_de(i)
+        ],
+    }
+
+
+def regerar_cidade(pasta: Path, pasta_saida: Path, tabela: Tabela) -> int:
+    """Lote de 2026-12-12 (D121), continuando ``tabela``. Devolve o número de erros."""
+    if not pasta.is_dir():
+        log.error("%s não existe: fixtures do lote por cidade não regeradas", pasta)
+        return 1
+    urls = urls_do_lote_cidade(pasta)
+    erros = 0
+    for entrada in LOTE_CIDADE:
+        html = (pasta / entrada.arquivo).read_text(encoding="utf-8")
+        url = urls.get(entrada.caso)
+        if url is None:
+            log.error("%s: URL pedida não achada no relatorio.jsonl", entrada.arquivo)
+            erros += 1
+        resultado = reduzir_html(
+            html,
+            tabela,
+            caso=entrada.saida or entrada.arquivo,
+            descricao=entrada.descricao,
+            data_captura=DATA_CAPTURA_CIDADE,
+            entrada=f"{PASTA_CIDADE}/{entrada.arquivo}",
+            url_captura=url,
+            manter_canonica=True,
+        )
+        resultado.meta.update(_extras_cidade(entrada, ler_pagina(html), tabela, url))
+        log.info(
+            "%s: %d itens, %d slots, expansionLoc=%s",
+            entrada.arquivo,
+            resultado.itens,
+            resultado.slots,
+            resultado.meta["indice_expansao"],
         )
         if entrada.saida:
             gravar_fixture(pasta_saida / entrada.saida, resultado.html, resultado.meta)

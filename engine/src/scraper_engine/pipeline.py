@@ -299,6 +299,7 @@ class Pipeline:
                 exclude=ext.exclude,
                 canonical_key=ext.canonical_key,
                 page_index_key=ext.page_index_key,
+                expansion_key=ext.expansion_key,
             )
         except ExtractionError as exc:
             return Classificacao(Kind.PAYLOAD_MISSING, motivo=f"extração: {exc}")
@@ -565,6 +566,8 @@ class Pipeline:
         ``max_requests_per_run``, o aviso ``budget_over_75pct`` é registrado no início.
         Com ``extract.page_index_key``, a página servida com índice diferente do pedido
         encerra a busca sem ser aproveitada, com o aviso ``pagina_diferente_da_pedida`` (D91).
+        Com ``extract.expansion_key``, a página com a marca de expansão é aproveitada e é a
+        última da busca (D121 item 3).
 
         Ao fim, ``_ubiquos`` procura ids repetidos entre buscas ou na mesma posição em
         páginas da mesma busca (D89): o aviso ``itens_ubiquos`` conta os ids, listados em
@@ -696,6 +699,10 @@ class Pipeline:
                 return False
             ids_busca.update(p.ids)
             posicoes.append(p.posicoes)
+            if e.expandida:
+                # D121 item 3: a fonte completou a página com resultados de fora do pedido.
+                log.info("página %d com a marca de expansão: busca encerrada em %s", n, url)
+                return False
             if n == 1 and e.total is not None and e.page_size:
                 ultima = max(1, math.ceil(e.total / e.page_size))
             if ultima is not None and n >= ultima:

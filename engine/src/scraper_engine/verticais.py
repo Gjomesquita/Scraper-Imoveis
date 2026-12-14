@@ -15,6 +15,7 @@ apontando para um objeto ``VerticalRegistrada``::
         vertical_yaml=Path(__file__).with_name("vertical.yaml"),
         posprocessadores=(pos_1, pos_2),   # aplicados nesta ordem
         modelo_params=ParamsDaVertical,    # opcional (D78): pydantic.BaseModel
+        params_da_busca=para_a_url,        # opcional (D120): validados -> params da URL
     )
 
 O CLI lê a spec, procura o entry point de nome ``spec.vertical``, carrega o objeto,
@@ -31,11 +32,16 @@ resultado, ``model_dump(mode="json", exclude_none=True)``, é o que alimenta tan
 Os nomes dos campos do modelo são os nomes usados nos marcadores ``{parametro}``, em
 ``search.maps``, ``search.expand`` e ``search.query.*.param``. Com ``--url`` (D54, D80) o
 objeto segue sem validação, só para os pós-processadores.
+
+Parâmetros da URL (D120 item 3): a vertical pode registrar ``params_da_busca``, uma função que
+recebe os parâmetros validados e devolve os que montam as URLs (por exemplo, derivar uma lista
+de um campo composto). Ela é aplicada depois da validação e antes de ``monta_buscas``, sobre
+uma cópia: os parâmetros validados que seguem para os pós-processadores não mudam.
 """
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from importlib.metadata import EntryPoint, entry_points
 from pathlib import Path
@@ -54,8 +60,9 @@ GRUPO = "scraper_engine.verticais"
 @dataclass(frozen=True)
 class VerticalRegistrada:
     """O que uma vertical registra: o caminho do ``vertical.yaml``, os pós-processadores e,
-    opcionalmente, o modelo Pydantic dos parâmetros de busca (D78). ``nome``, ``pasta_specs`` e
-    ``fontes`` dizem como a plataforma acha as specs da vertical (D101)."""
+    opcionalmente, o modelo Pydantic dos parâmetros de busca (D78) e a função que deriva deles
+    os parâmetros das URLs (``params_da_busca``, D120). ``nome``, ``pasta_specs`` e ``fontes``
+    dizem como a plataforma acha as specs da vertical (D101)."""
 
     vertical_yaml: Path
     posprocessadores: Sequence[PosProcessador] = field(default=())
@@ -66,6 +73,8 @@ class VerticalRegistrada:
     pasta_specs: Path | None = None
     #: Nomes dos arquivos de spec, relativos a ``pasta_specs`` (D101).
     fontes: Sequence[str] = field(default=())
+    #: Parâmetros validados -> parâmetros para montar as URLs (D120 item 3); opcional.
+    params_da_busca: Callable[[Mapping[str, Any]], Mapping[str, Any]] | None = None
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "vertical_yaml", Path(self.vertical_yaml))
@@ -78,6 +87,8 @@ class VerticalRegistrada:
         modelo = self.modelo_params
         if modelo is not None and not (isinstance(modelo, type) and issubclass(modelo, BaseModel)):
             raise TypeError("modelo_params deve ser uma subclasse de pydantic.BaseModel")
+        if self.params_da_busca is not None and not callable(self.params_da_busca):
+            raise TypeError("params_da_busca deve ser uma função")
 
 
 def valida_params(modelo: type[BaseModel], params: Any) -> dict[str, Any]:

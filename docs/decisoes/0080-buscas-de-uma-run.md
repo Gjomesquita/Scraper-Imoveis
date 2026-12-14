@@ -14,3 +14,5 @@ Uma run tem uma busca por tipo pedido (sem tipos, a categoria inteira). Dentro d
 ## Consequências
 
 Complementa D54 e D74.
+
+> **Nota (2026-12-12, D120):** `search.expand` aceita lista de parâmetros; as buscas são o produto das listas.

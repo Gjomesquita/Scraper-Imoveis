@@ -1,0 +1,27 @@
+{
+  // Service worker (src/pwa/sw.ts): roda fora do DOM, com a lib WebWorker.
+  "compilerOptions": {
+    "tsBuildInfoFile": "./node_modules/.tmp/tsconfig.sw.tsbuildinfo",
+    "target": "ES2022",
+    "lib": ["ES2022", "WebWorker"],
+    "module": "ESNext",
+    "types": [],
+    "skipLibCheck": true,
+
+    /* Modo bundler: quem resolve e emite é o Vite; o tsc só verifica tipos */
+    "moduleResolution": "bundler",
+    "verbatimModuleSyntax": true,
+    "moduleDetection": "force",
+    "noEmit": true,
+
+    /* Verificação estrita */
+    "strict": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "noFallthroughCasesInSwitch": true,
+    "noUncheckedIndexedAccess": true,
+    "noUncheckedSideEffectImports": true,
+    "erasableSyntaxOnly": true
+  },
+  "include": ["src/pwa/sw.ts"]
+}

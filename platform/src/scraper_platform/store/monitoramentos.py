@@ -66,8 +66,6 @@ class NovoMonitoramento:
     #: Slugs das fontes; vazio = todas as fontes da vertical (I10).
     fontes: Sequence[str] = ()
     parametros_versao: int = 1
-    referencia_cidade: str | None = None
-    referencia_uf: str | None = None
 
 
 @dataclass(frozen=True)
@@ -83,8 +81,6 @@ class Monitoramento:
     parametros: dict[str, Any]
     parametros_versao: int
     opcoes: OpcoesMonitoramento
-    referencia_cidade: str | None
-    referencia_uf: str | None
     ultima_execucao_em: str | None
     ultima_falha_em: str | None
     ultima_falha_msg: str | None
@@ -113,8 +109,7 @@ def _parametros_json(parametros: Mapping[str, Any]) -> str:
 _COLUNAS = (
     "m.id, m.vertical_id, v.slug AS vertical_slug, m.titulo, m.estado, m.frequencia_min,"
     " m.hora_diario_min, m.notificar, m.parametros_json, m.parametros_versao, m.opcoes_json,"
-    " m.referencia_cidade, m.referencia_uf, m.ultima_execucao_em, m.ultima_falha_em,"
-    " m.ultima_falha_msg, m.criado_em, m.atualizado_em"
+    " m.ultima_execucao_em, m.ultima_falha_em, m.ultima_falha_msg, m.criado_em, m.atualizado_em"
 )
 
 
@@ -131,8 +126,6 @@ def _de_linha(linha: sqlite3.Row) -> Monitoramento:
         parametros=json.loads(linha["parametros_json"]),
         parametros_versao=linha["parametros_versao"],
         opcoes=OpcoesMonitoramento.de_json(linha["opcoes_json"]),
-        referencia_cidade=linha["referencia_cidade"],
-        referencia_uf=linha["referencia_uf"],
         ultima_execucao_em=linha["ultima_execucao_em"],
         ultima_falha_em=linha["ultima_falha_em"],
         ultima_falha_msg=linha["ultima_falha_msg"],
@@ -155,8 +148,8 @@ def criar_monitoramento(
         mon_id = int(
             conn.execute(
                 "INSERT INTO monitoramento (vertical_id, titulo, frequencia_min, hora_diario_min,"
-                " notificar, parametros_json, parametros_versao, opcoes_json, referencia_cidade,"
-                " referencia_uf, criado_em, atualizado_em) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+                " notificar, parametros_json, parametros_versao, opcoes_json, criado_em,"
+                " atualizado_em) VALUES (?,?,?,?,?,?,?,?,?,?)",
                 (
                     vertical["id"],
                     novo.titulo,
@@ -166,8 +159,6 @@ def criar_monitoramento(
                     _parametros_json(novo.parametros),
                     novo.parametros_versao,
                     novo.opcoes.como_json(),
-                    novo.referencia_cidade,
-                    novo.referencia_uf,
                     t,
                     t,
                 ),
@@ -247,8 +238,6 @@ def atualizar_monitoramento(
     notificar: bool | Any = _SEM_VALOR,
     parametros: Mapping[str, Any] | Any = _SEM_VALOR,
     opcoes: OpcoesMonitoramento | Any = _SEM_VALOR,
-    referencia_cidade: str | None | Any = _SEM_VALOR,
-    referencia_uf: str | None | Any = _SEM_VALOR,
     fontes: Sequence[str] | Any = _SEM_VALOR,
 ) -> None:
     """Atualiza só os campos passados. Mudar ``parametros`` não apaga o histórico.
@@ -273,10 +262,6 @@ def atualizar_monitoramento(
         campos["parametros_json"] = _parametros_json(parametros)
     if opcoes is not _SEM_VALOR:
         campos["opcoes_json"] = opcoes.como_json()
-    if referencia_cidade is not _SEM_VALOR:
-        campos["referencia_cidade"] = referencia_cidade
-    if referencia_uf is not _SEM_VALOR:
-        campos["referencia_uf"] = referencia_uf
     campos["atualizado_em"] = iso_z(agora)
     atribuicoes = ", ".join(f"{c} = ?" for c in campos)  # nomes fixos acima, nunca do usuário
     with transacao(conn):

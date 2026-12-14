@@ -196,18 +196,30 @@ def _nome_ou_none(valor: Any) -> str | None:
     return nome or None
 
 
+def _uf_ou_none(valor: Any) -> str | None:
+    if valor is None:
+        return None
+    uf = str(valor).strip().upper()
+    return uf or None
+
+
 def filtrar_localizacao(item: Item, ctx: ContextoPos) -> Item:
     """D20/D50: filtro de cidade e bairro depois da extração (a OLX só filtra por estado).
 
-    Params opcionais: ``cidade`` (str) e ``bairros`` (lista de str). Sem params, nada é filtrado.
-    Item sem o campo (nulo ou vazio) é descartado quando o filtro correspondente existe.
+    Params: ``cidades`` (lista de ``{"uf", "nome"}``, D120 item 1) e ``bairros`` (lista de str).
+    Lista vazia ou ausente não filtra (com ``--url`` os parâmetros não passam pelo modelo). O
+    item passa se o par (UF, cidade normalizada) dele está na lista (D120 item 2) e, com
+    ``bairros``, se o bairro normalizado está na lista. Item sem UF ou sem cidade é
+    ``sem_cidade``; sem bairro, ``sem_bairro``.
     """
-    cidade = ctx.params.get("cidade")
-    if cidade is not None:
+    cidades = ctx.params.get("cidades")
+    if cidades:
         do_item = _nome_ou_none(item.get("cidade"))
-        if do_item is None:
+        uf = _uf_ou_none(item.get("uf"))
+        if do_item is None or uf is None:
             raise Descartar("sem_cidade")
-        if do_item != normalizar_nome(str(cidade)):
+        pares = {(str(c["uf"]).strip().upper(), normalizar_nome(str(c["nome"]))) for c in cidades}
+        if (uf, do_item) not in pares:
             raise Descartar("cidade_diferente")
     bairros = ctx.params.get("bairros")
     if bairros:

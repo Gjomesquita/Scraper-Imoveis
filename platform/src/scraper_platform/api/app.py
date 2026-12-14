@@ -17,6 +17,11 @@ Autenticação (D112 itens 2 e 3): ``Authorization: Bearer <token>`` comparado c
 inclusive ``/openapi.json``; não há ``/docs`` nem ``/redoc`` (D113 item 1). CORS só para
 ``config.cors_origins`` (D112 item 4); o CORS fica por fora da autenticação, para responder ao
 *preflight* e marcar também os 401.
+
+Com ``IMOVEIS_AUTH=desligada`` (D122), o lugar do token fica com ``SoDestaMaquina``: só
+``Host`` desta máquina na porta configurada (barra a troca de DNS) e, quando há ``Origin``, só
+as origens do CORS (barra pedidos disparados por outros sites); pedido sem ``Origin`` passa.
+Esse filtro vale também para o ``/health``.
 """
 
 from __future__ import annotations
@@ -42,7 +47,7 @@ from scraper_platform.agendador import (
 )
 from scraper_platform.api import rotas
 from scraper_platform.api.recursos import Recursos
-from scraper_platform.config import Config, confere_token
+from scraper_platform.config import Config, confere_autenticacao
 from scraper_platform.db import abrir
 from scraper_platform.store import SqliteHealthStore
 
@@ -81,6 +86,47 @@ class ExigeToken:
         await resposta(scope, receive, send)
 
 
+def hosts_desta_maquina(porta: int) -> frozenset[str]:
+    """Valores aceitos no cabeçalho ``Host`` no modo ``desligada`` (D122 item 3)."""
+    nomes = ("127.0.0.1", "localhost", "[::1]")
+    aceitos = {f"{nome}:{porta}" for nome in nomes}
+    if porta == 80:  # o navegador omite a porta padrão do http
+        aceitos.update(nomes)
+    return frozenset(aceitos)
+
+
+class SoDestaMaquina:
+    """Middleware ASGI do modo ``desligada`` (D122 item 3): 403 para ``Host`` de fora desta
+    máquina ou ``Origin`` fora das origens do CORS; sem ``Origin``, o pedido passa."""
+
+    def __init__(self, app: ASGIApp, *, hosts: frozenset[str], origens: frozenset[str]) -> None:
+        self.app = app
+        self._hosts = hosts
+        self._origens = origens
+
+    def _motivo(self, scope: Scope) -> str | None:
+        cabecalhos = Headers(scope=scope)
+        if cabecalhos.get("host", "").strip().lower() not in self._hosts:
+            return "Host não aceito: a API sem token só atende esta máquina"
+        origem = cabecalhos.get("origin")
+        if origem is not None and origem.strip() not in self._origens:
+            return "origem não aceita: fora de IMOVEIS_CORS_ORIGINS"
+        return None
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] == "lifespan":
+            await self.app(scope, receive, send)
+            return
+        motivo = self._motivo(scope)
+        if motivo is None:
+            await self.app(scope, receive, send)
+            return
+        if scope["type"] != "http":
+            await send({"type": "websocket.close", "code": 1008})
+            return
+        await JSONResponse({"detail": motivo}, status_code=403)(scope, receive, send)
+
+
 @asynccontextmanager
 async def _recursos_do_processo(config: Config) -> AsyncIterator[Recursos]:
     """Modo ``servir``: abre o banco e, se ligado, hospeda o agendador (D111 item 1)."""
@@ -107,7 +153,13 @@ async def _recursos_do_processo(config: Config) -> AsyncIterator[Recursos]:
 
 def create_app(config: Config, *, recursos: Recursos | None = None) -> FastAPI:
     """Monta a aplicação. ``recursos`` omitido: o ``lifespan`` abre banco e agendador."""
-    confere_token(config.api_token)
+    confere_autenticacao(config)
+    if config.autenticacao == "desligada":
+        log.warning(
+            "IMOVEIS_AUTH=desligada: API sem token; só aceita pedidos desta máquina "
+            "(Host local na porta %d e origens de IMOVEIS_CORS_ORIGINS)",
+            config.port,
+        )
 
     @asynccontextmanager
     async def vida(app: FastAPI) -> AsyncIterator[None]:
@@ -134,6 +186,7 @@ def create_app(config: Config, *, recursos: Recursos | None = None) -> FastAPI:
     )
     if recursos is not None:
         app.state.recursos = recursos
+    app.state.autenticacao = config.autenticacao  # o /health informa o modo (D122 item 4)
 
     @app.exception_handler(ParamsError)
     async def _params_invalidos(_: Request, exc: ParamsError) -> JSONResponse:
@@ -151,11 +204,18 @@ def create_app(config: Config, *, recursos: Recursos | None = None) -> FastAPI:
 
     # A ordem importa: o último adicionado é o mais externo. O CORS por fora responde ao
     # preflight (que não leva token) e põe os cabeçalhos também nos 401.
-    app.add_middleware(ExigeToken, token=config.api_token, abertos=CAMINHOS_ABERTOS)
+    if config.autenticacao == "token":
+        app.add_middleware(ExigeToken, token=config.api_token, abertos=CAMINHOS_ABERTOS)
+    else:
+        app.add_middleware(
+            SoDestaMaquina,
+            hosts=hosts_desta_maquina(config.port),
+            origens=frozenset(config.cors_origins),
+        )
     app.add_middleware(
         CORSMiddleware,
         allow_origins=list(config.cors_origins),
-        allow_methods=["GET", "POST", "PATCH", "DELETE"],
+        allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
         allow_headers=["Authorization", "Content-Type"],
     )
     return app

@@ -32,6 +32,25 @@ Um valor do parâmetro de ``expand`` pode ter caminho próprio (D94), com os mes
 Com ``"formatos": ["brochura", "digital"]`` saem duas buscas: ``.../catalogo/livros/brochura/
 regiao-sul`` e ``.../ebooks/regiao-sul`` (``digital`` não precisa de entrada em ``maps``, porque
 o caminho dele não cita ``{formatos}``).
+
+``expand`` também aceita uma lista de nomes (D120 item 3): as buscas são o produto das listas,
+na ordem dada. Com ``expand: [formatos, regiao]``, ``"formatos": ["brochura", "digital"]`` e
+``"regiao": ["sul", "norte"]`` saem quatro buscas: brochura/sul, brochura/norte, digital/sul e
+digital/norte. No máximo um dos parâmetros de ``expand`` tem caminho próprio.
+
+Um parâmetro de ``expand`` pode ser uma lista de objetos (D121 item 2), declarado em
+``expand_objects`` com as chaves de cada objeto. As chaves de cada elemento são somadas aos
+parâmetros daquela busca, juntas (sem produto entre elas)::
+
+    search:
+      path: ["{secao}", "{formatos}", "regiao-{regiao}", "{loja}"]
+      expand: [formatos, pontos]
+      expand_objects:
+        pontos: [regiao, loja]
+
+Com ``"formatos": ["brochura"]`` e ``"pontos": [{"regiao": "sul", "loja": "centro"},
+{"regiao": "norte", "loja": "porto"}]`` saem duas buscas: ``.../brochura/regiao-sul/centro`` e
+``.../brochura/regiao-norte/porto`` (nunca sul/porto nem norte/centro).
 """
 
 from __future__ import annotations
@@ -127,33 +146,59 @@ def _segmento(
     return "".join(partes).strip("/")
 
 
+def _confere_objeto(nome: str, valor: Any, chaves: Sequence[str]) -> None:
+    """D121 item 2: o elemento de um parâmetro de ``expand_objects`` tem exatamente ``chaves``."""
+    if not isinstance(valor, Mapping):
+        raise ParamsError(
+            f"parâmetro {nome!r}: cada elemento deve ser um objeto, recebeu {valor!r}"
+        )
+    if set(valor) != set(chaves):
+        esperadas = ", ".join(chaves)
+        recebidas = ", ".join(sorted(str(k) for k in valor))
+        raise ParamsError(
+            f"parâmetro {nome!r}: objeto com as chaves {recebidas}, esperado {esperadas}"
+        )
+
+
 def monta_buscas(spec: SourceSpec, params: Mapping[str, Any]) -> list[BuscaMontada]:
     """Monta as buscas da run a partir de ``params`` já validados (D78, D80).
 
-    Uma busca por elemento do parâmetro de ``search.expand``; sem ele (ou lista vazia), uma
-    só. O elemento com entrada em ``search.expand_paths`` usa aquele caminho (D94). Erros
-    (valor sem caminho, lista fora de ``expand``, conversão impossível) levantam
-    ``ParamsError``. A spec sem ``search`` também é ``ParamsError``.
+    Uma busca por elemento do parâmetro de ``search.expand``; com uma lista de parâmetros, uma
+    por combinação, no produto das listas na ordem dada (D120 item 3), sem repetir elemento.
+    Parâmetro de ``expand`` ausente ou com lista vazia não multiplica. O elemento com entrada
+    em ``search.expand_paths`` usa aquele caminho (D94). O elemento de um parâmetro de
+    ``search.expand_objects`` é um objeto com exatamente as chaves declaradas, somadas aos
+    parâmetros daquela busca (D121 item 2). Erros (valor sem caminho, lista fora de
+    ``expand``, objeto com outras chaves, conversão impossível) levantam ``ParamsError``. A
+    spec sem ``search`` também é ``ParamsError``.
     """
     search = spec.search
     if search is None:
         raise ParamsError(f"a spec da fonte {spec.source!r} não tem bloco search: use --url")
     base = (search.base_url or spec.base_url or "").rstrip("/")
     variantes: list[Mapping[str, Any]] = [params]
-    if search.expand is not None:
-        lista = params.get(search.expand)
-        if not _vazio(lista):
-            if not isinstance(lista, (list, tuple)):
-                raise ParamsError(f"parâmetro {search.expand!r} deve ser uma lista")
-            vistos: list[Any] = []
-            for v in lista:
-                if v not in vistos:
-                    vistos.append(v)
-            variantes = [{**params, search.expand: v} for v in vistos]
+    for nome in search.nomes_expand():
+        lista = params.get(nome)
+        if _vazio(lista):
+            continue
+        if not isinstance(lista, (list, tuple)):
+            raise ParamsError(f"parâmetro {nome!r} deve ser uma lista")
+        vistos: list[Any] = []
+        for v in lista:
+            if v not in vistos:
+                vistos.append(v)
+        chaves = search.expand_objects.get(nome)
+        if chaves is None:
+            variantes = [{**anterior, nome: v} for anterior in variantes for v in vistos]
+            continue
+        for v in vistos:
+            _confere_objeto(nome, v, chaves)
+        variantes = [{**anterior, nome: v, **v} for anterior in variantes for v in vistos]
+    com_caminho = search.param_com_caminho()
     buscas: list[BuscaMontada] = []
     for valores in variantes:
         # D94: o valor do parâmetro de expand pode ter caminho próprio; senão, ``path``.
-        caminho = search.caminho_para(valores.get(search.expand)) if search.expand else search.path
+        caminho = search.caminho_para(valores.get(com_caminho)) if com_caminho else search.path
         segmentos = [s for s in (_segmento(seg, valores, search.maps) for seg in caminho) if s]
         url = "/".join([base, *segmentos])
         consulta = [
@@ -165,6 +210,17 @@ def monta_buscas(spec: SourceSpec, params: Mapping[str, Any]) -> list[BuscaMonta
             url += "?" + urlencode(consulta)
         buscas.append(BuscaMontada(url=url, pagination=spec.pagination))
     return buscas
+
+
+def requisicoes_previstas(spec: SourceSpec, n_buscas: int, max_pages: int | None = None) -> int:
+    """Teto de requisições da run: ``n_buscas x páginas`` (D81, D120 item 5).
+
+    As páginas são ``max_pages`` ou, sem ele, ``pagination.max_pages`` da spec (1 sem
+    paginação), o mesmo teto do ``Pipeline.run_buscas``.
+    """
+    if max_pages is None:
+        max_pages = spec.pagination.max_pages if spec.pagination is not None else 1
+    return n_buscas * max_pages
 
 
 def orcamento_apertado(spec: SourceSpec, n_buscas: int, max_pages: int) -> bool:

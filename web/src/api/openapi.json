@@ -1,0 +1,2295 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Scraper Searcher",
+    "description": "API da plataforma: monitoramentos, ofertas, verificações e busca avulsa.",
+    "version": "0.1.0"
+  },
+  "paths": {
+    "/health": {
+      "get": {
+        "tags": [
+          "saúde"
+        ],
+        "summary": "Saude",
+        "description": "Aberto, sem token (D112 item 3): ``ok``, se o agendador roda neste processo e o modo de\nautenticação (D122 item 4).",
+        "operationId": "saude_health_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Saude"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/verticais": {
+      "get": {
+        "tags": [
+          "verticais"
+        ],
+        "summary": "Listar",
+        "description": "Verticais do catálogo, com as fontes e se estão ativas (D112 item 5).",
+        "operationId": "listar_verticais_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/VerticalSaida"
+                  },
+                  "type": "array",
+                  "title": "Response Listar Verticais Get"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/verticais/{slug}/schema": {
+      "get": {
+        "tags": [
+          "verticais"
+        ],
+        "summary": "Schema",
+        "description": "``model_json_schema()`` do modelo de parâmetros da vertical; 404 sem modelo (item 5).",
+        "operationId": "schema_verticais__slug__schema_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Slug"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Schema Verticais  Slug  Schema Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/monitoramentos": {
+      "get": {
+        "tags": [
+          "monitoramentos"
+        ],
+        "summary": "Listar Monitoramentos ",
+        "description": "Monitoramentos em ordem de ``id``.",
+        "operationId": "listar_monitoramentos__monitoramentos_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "limite",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 200,
+              "minimum": 1,
+              "default": 50,
+              "title": "Limite"
+            }
+          },
+          {
+            "name": "deslocamento",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0,
+              "title": "Deslocamento"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/MonitoramentoSaida"
+                  },
+                  "title": "Response Listar Monitoramentos  Monitoramentos Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "monitoramentos"
+        ],
+        "summary": "Criar",
+        "operationId": "criar_monitoramentos_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MonitoramentoEntrada"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MonitoramentoSaida"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/monitoramentos/{monitoramento_id}": {
+      "get": {
+        "tags": [
+          "monitoramentos"
+        ],
+        "summary": "Obter",
+        "operationId": "obter_monitoramentos__monitoramento_id__get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "monitoramento_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Monitoramento Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MonitoramentoSaida"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "monitoramentos"
+        ],
+        "summary": "Alterar",
+        "description": "Altera só os campos enviados; arquivar é ``estado: arquivado`` (D112 item 9).\n\nFontes e demais campos numa transação só (D113 item 2): um 422 não deixa nada pela metade.",
+        "operationId": "alterar_monitoramentos__monitoramento_id__patch",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "monitoramento_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Monitoramento Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MonitoramentoAlteracao"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MonitoramentoSaida"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "monitoramentos"
+        ],
+        "summary": "Apagar",
+        "description": "Apaga o monitoramento e o que é dele (D112 item 9).",
+        "operationId": "apagar_monitoramentos__monitoramento_id__delete",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "monitoramento_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Monitoramento Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/monitoramentos/{monitoramento_id}/executar": {
+      "post": {
+        "tags": [
+          "monitoramentos"
+        ],
+        "summary": "Executar",
+        "description": "Execução manual em segundo plano (D111 item 3); o front acompanha pelas verificações.\n\n409 se já está rodando, se está arquivado (D107 item 3, D110 item 4) ou se não tem fonte\nativa (nada seria gravado, D105 item 5); 503 sem agendador neste processo.",
+        "operationId": "executar_monitoramentos__monitoramento_id__executar_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "monitoramento_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Monitoramento Id"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExecucaoAceita"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/monitoramentos/{monitoramento_id}/ofertas": {
+      "get": {
+        "tags": [
+          "monitoramentos"
+        ],
+        "summary": "Ofertas",
+        "description": "Lista do monitoramento em ordem de ``ultima_vez`` decrescente (D112 item 6).",
+        "operationId": "ofertas_monitoramentos__monitoramento_id__ofertas_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "monitoramento_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Monitoramento Id"
+            }
+          },
+          {
+            "name": "limite",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 200,
+              "minimum": 1,
+              "default": 50,
+              "title": "Limite"
+            }
+          },
+          {
+            "name": "deslocamento",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0,
+              "title": "Deslocamento"
+            }
+          },
+          {
+            "name": "incluir_excluidos",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Incluir Excluidos"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/OfertaSaida"
+                  },
+                  "title": "Response Ofertas Monitoramentos  Monitoramento Id  Ofertas Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/monitoramentos/{monitoramento_id}/verificacoes": {
+      "get": {
+        "tags": [
+          "monitoramentos"
+        ],
+        "summary": "Verificacoes",
+        "description": "Verificações da mais recente para a mais antiga (D112 item 7).",
+        "operationId": "verificacoes_monitoramentos__monitoramento_id__verificacoes_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "monitoramento_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Monitoramento Id"
+            }
+          },
+          {
+            "name": "limite",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 200,
+              "minimum": 1,
+              "default": 50,
+              "title": "Limite"
+            }
+          },
+          {
+            "name": "deslocamento",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0,
+              "title": "Deslocamento"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/VerificacaoSaida"
+                  },
+                  "title": "Response Verificacoes Monitoramentos  Monitoramento Id  Verificacoes Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/monitoramentos/{monitoramento_id}/eventos/vistos": {
+      "post": {
+        "tags": [
+          "monitoramentos"
+        ],
+        "summary": "Eventos Vistos",
+        "description": "Marca todos os eventos do monitoramento como vistos (D112 item 10).",
+        "operationId": "eventos_vistos_monitoramentos__monitoramento_id__eventos_vistos_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "monitoramento_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Monitoramento Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EventosVistos"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/monitoramentos/{monitoramento_id}/ofertas/{anuncio_id}/favorito": {
+      "put": {
+        "tags": [
+          "monitoramentos"
+        ],
+        "summary": "Favorito",
+        "description": "Liga ou desliga o favorito só neste monitoramento (I9; dicionário 4.7, D113 item 4).",
+        "operationId": "favorito_monitoramentos__monitoramento_id__ofertas__anuncio_id__favorito_put",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "monitoramento_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Monitoramento Id"
+            }
+          },
+          {
+            "name": "anuncio_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Anuncio Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FavoritoEntrada"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/monitoramentos/{monitoramento_id}/ofertas/{anuncio_id}/exclusao": {
+      "put": {
+        "tags": [
+          "monitoramentos"
+        ],
+        "summary": "Exclusao",
+        "description": "Exclui (com ``motivo``) ou desfaz a exclusão neste monitoramento (dicionário 4.7, C5).\n\n422 ao excluir sem ``motivo``.",
+        "operationId": "exclusao_monitoramentos__monitoramento_id__ofertas__anuncio_id__exclusao_put",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "monitoramento_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Monitoramento Id"
+            }
+          },
+          {
+            "name": "anuncio_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Anuncio Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExclusaoEntrada"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/monitoramentos/{monitoramento_id}/ofertas/{anuncio_id}/historico": {
+      "get": {
+        "tags": [
+          "monitoramentos"
+        ],
+        "summary": "Historico",
+        "description": "Histórico de estados da oferta, do mais antigo ao corrente (D113 item 4).\n\nA oferta é global (dicionário 4.5); a rota fica sob o monitoramento em que ela apareceu.",
+        "operationId": "historico_monitoramentos__monitoramento_id__ofertas__anuncio_id__historico_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "monitoramento_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Monitoramento Id"
+            }
+          },
+          {
+            "name": "anuncio_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Anuncio Id"
+            }
+          },
+          {
+            "name": "limite",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 200,
+              "minimum": 1,
+              "default": 50,
+              "title": "Limite"
+            }
+          },
+          {
+            "name": "deslocamento",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0,
+              "title": "Deslocamento"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/HistoricoSaida"
+                  },
+                  "title": "Response Historico Monitoramentos  Monitoramento Id  Ofertas  Anuncio Id  Historico Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/monitoramentos/{monitoramento_id}/sumidos": {
+      "get": {
+        "tags": [
+          "monitoramentos"
+        ],
+        "summary": "Sumidos",
+        "description": "Anúncios ausentes em pelo menos ``n`` verificações completas (D98), por ``ultima_vez``\ndecrescente; ``n`` omitido usa ``opcoes.sumico_apos``.",
+        "operationId": "sumidos_monitoramentos__monitoramento_id__sumidos_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "monitoramento_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Monitoramento Id"
+            }
+          },
+          {
+            "name": "n",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "N"
+            }
+          },
+          {
+            "name": "limite",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 200,
+              "minimum": 1,
+              "default": 50,
+              "title": "Limite"
+            }
+          },
+          {
+            "name": "deslocamento",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0,
+              "title": "Deslocamento"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/SumidoSaida"
+                  },
+                  "title": "Response Sumidos Monitoramentos  Monitoramento Id  Sumidos Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/monitoramentos/{monitoramento_id}/eventos": {
+      "get": {
+        "tags": [
+          "monitoramentos"
+        ],
+        "summary": "Eventos",
+        "description": "Novidades do monitoramento, da mais recente para a mais antiga (D113 item 4).",
+        "operationId": "eventos_monitoramentos__monitoramento_id__eventos_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "monitoramento_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Monitoramento Id"
+            }
+          },
+          {
+            "name": "so_nao_vistos",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "So Nao Vistos"
+            }
+          },
+          {
+            "name": "limite",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 200,
+              "minimum": 1,
+              "default": 50,
+              "title": "Limite"
+            }
+          },
+          {
+            "name": "deslocamento",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0,
+              "title": "Deslocamento"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/EventoSaida"
+                  },
+                  "title": "Response Eventos Monitoramentos  Monitoramento Id  Eventos Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/busca": {
+      "post": {
+        "tags": [
+          "busca"
+        ],
+        "summary": "Buscar",
+        "description": "Busca síncrona; não grava ofertas nem verificação (D111 item 4).\n\n422 para parâmetros inválidos, vertical fora do catálogo ou fonte de outra vertical; 409\nsem fonte ativa ou com o catálogo desatualizado; 503 sem agendador neste processo.",
+        "operationId": "buscar_busca_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BuscaEntrada"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BuscaSaida"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "BuscaEntrada": {
+        "properties": {
+          "vertical": {
+            "type": "string",
+            "title": "Vertical"
+          },
+          "parametros": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Parametros"
+          },
+          "fontes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Fontes"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "vertical",
+          "parametros"
+        ],
+        "title": "BuscaEntrada"
+      },
+      "BuscaFonte": {
+        "properties": {
+          "fonte": {
+            "type": "string",
+            "title": "Fonte"
+          },
+          "outcome": {
+            "type": "string",
+            "title": "Outcome"
+          },
+          "stop_reason": {
+            "type": "string",
+            "title": "Stop Reason"
+          },
+          "itens": {
+            "type": "integer",
+            "title": "Itens"
+          }
+        },
+        "type": "object",
+        "required": [
+          "fonte",
+          "outcome",
+          "stop_reason",
+          "itens"
+        ],
+        "title": "BuscaFonte"
+      },
+      "BuscaSaida": {
+        "properties": {
+          "vertical": {
+            "type": "string",
+            "title": "Vertical"
+          },
+          "fontes": {
+            "items": {
+              "$ref": "#/components/schemas/BuscaFonte"
+            },
+            "type": "array",
+            "title": "Fontes"
+          },
+          "itens": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Itens"
+          }
+        },
+        "type": "object",
+        "required": [
+          "vertical",
+          "fontes",
+          "itens"
+        ],
+        "title": "BuscaSaida"
+      },
+      "EventoSaida": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "tipo": {
+            "type": "string",
+            "enum": [
+              "novo",
+              "queda_preco",
+              "reaparecido"
+            ],
+            "title": "Tipo"
+          },
+          "dados": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dados"
+          },
+          "criado_em": {
+            "type": "string",
+            "title": "Criado Em"
+          },
+          "vista_em": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Vista Em"
+          },
+          "notificado_em": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notificado Em"
+          },
+          "verificacao_id": {
+            "type": "integer",
+            "title": "Verificacao Id"
+          },
+          "anuncio_id": {
+            "type": "integer",
+            "title": "Anuncio Id"
+          },
+          "codigo_na_fonte": {
+            "type": "string",
+            "title": "Codigo Na Fonte"
+          },
+          "titulo": {
+            "type": "string",
+            "title": "Titulo"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "tipo",
+          "dados",
+          "criado_em",
+          "vista_em",
+          "notificado_em",
+          "verificacao_id",
+          "anuncio_id",
+          "codigo_na_fonte",
+          "titulo"
+        ],
+        "title": "EventoSaida",
+        "description": "Um evento do monitoramento (dicionário 4.8); ``dados`` é o ``dados_json`` já lido."
+      },
+      "EventosVistos": {
+        "properties": {
+          "marcados": {
+            "type": "integer",
+            "title": "Marcados"
+          }
+        },
+        "type": "object",
+        "required": [
+          "marcados"
+        ],
+        "title": "EventosVistos"
+      },
+      "ExclusaoEntrada": {
+        "properties": {
+          "excluido": {
+            "type": "boolean",
+            "title": "Excluido"
+          },
+          "motivo": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "encerrado",
+                  "descartado"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Motivo"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "excluido"
+        ],
+        "title": "ExclusaoEntrada",
+        "description": "Exclusão da oferta neste monitoramento (I9; dicionário 4.7, C5).\n\n``motivo`` é obrigatório ao excluir e ignorado ao desfazer (``marcar_exclusao``)."
+      },
+      "ExecucaoAceita": {
+        "properties": {
+          "monitoramento_id": {
+            "type": "integer",
+            "title": "Monitoramento Id"
+          },
+          "status": {
+            "type": "string",
+            "const": "aceita",
+            "title": "Status",
+            "default": "aceita"
+          }
+        },
+        "type": "object",
+        "required": [
+          "monitoramento_id"
+        ],
+        "title": "ExecucaoAceita"
+      },
+      "FavoritoEntrada": {
+        "properties": {
+          "favorito": {
+            "type": "boolean",
+            "title": "Favorito"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "favorito"
+        ],
+        "title": "FavoritoEntrada",
+        "description": "Favorito da oferta neste monitoramento (I9; dicionário 4.7)."
+      },
+      "FonteSaida": {
+        "properties": {
+          "slug": {
+            "type": "string",
+            "title": "Slug"
+          },
+          "nome": {
+            "type": "string",
+            "title": "Nome"
+          },
+          "ativa": {
+            "type": "boolean",
+            "title": "Ativa"
+          }
+        },
+        "type": "object",
+        "required": [
+          "slug",
+          "nome",
+          "ativa"
+        ],
+        "title": "FonteSaida"
+      },
+      "HTTPValidationError": {
+        "properties": {
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationError"
+            },
+            "type": "array",
+            "title": "Detail"
+          }
+        },
+        "type": "object",
+        "title": "HTTPValidationError"
+      },
+      "HistoricoSaida": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "vigente_desde": {
+            "type": "string",
+            "title": "Vigente Desde"
+          },
+          "visto_ate": {
+            "type": "string",
+            "title": "Visto Ate"
+          },
+          "substituida_em": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Substituida Em"
+          },
+          "preco_venda_cent": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Preco Venda Cent"
+          },
+          "preco_aluguel_cent": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Preco Aluguel Cent"
+          },
+          "condominio_cent": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Condominio Cent"
+          },
+          "iptu_cent": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Iptu Cent"
+          },
+          "total_mensal_cent": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total Mensal Cent"
+          },
+          "preco_anterior_fonte_cent": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Preco Anterior Fonte Cent"
+          },
+          "mudanca": {
+            "type": "string",
+            "enum": [
+              "inicial",
+              "preco",
+              "custos",
+              "outro"
+            ],
+            "title": "Mudanca"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "vigente_desde",
+          "visto_ate",
+          "substituida_em",
+          "preco_venda_cent",
+          "preco_aluguel_cent",
+          "condominio_cent",
+          "iptu_cent",
+          "total_mensal_cent",
+          "preco_anterior_fonte_cent",
+          "mudanca"
+        ],
+        "title": "HistoricoSaida",
+        "description": "Um estado da oferta (``historico_ofertas``) e o que mudou em relação ao anterior."
+      },
+      "MonitoramentoAlteracao": {
+        "properties": {
+          "titulo": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Titulo"
+          },
+          "estado": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "ativo",
+                  "pausado",
+                  "arquivado"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Estado"
+          },
+          "frequencia_min": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Frequencia Min"
+          },
+          "hora_diario_min": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hora Diario Min"
+          },
+          "notificar": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notificar"
+          },
+          "parametros": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parametros"
+          },
+          "opcoes": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Opcoes"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "fontes": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fontes"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "MonitoramentoAlteracao",
+        "description": "Só os campos enviados mudam; ``hora_diario_min: null`` limpa o valor."
+      },
+      "MonitoramentoEntrada": {
+        "properties": {
+          "vertical": {
+            "type": "string",
+            "title": "Vertical"
+          },
+          "titulo": {
+            "type": "string",
+            "title": "Titulo"
+          },
+          "frequencia_min": {
+            "type": "integer",
+            "title": "Frequencia Min"
+          },
+          "hora_diario_min": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hora Diario Min"
+          },
+          "notificar": {
+            "type": "boolean",
+            "title": "Notificar",
+            "default": true
+          },
+          "parametros": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Parametros"
+          },
+          "opcoes": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Opcoes"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "fontes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Fontes"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "vertical",
+          "titulo",
+          "frequencia_min",
+          "parametros"
+        ],
+        "title": "MonitoramentoEntrada"
+      },
+      "MonitoramentoSaida": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "vertical": {
+            "type": "string",
+            "title": "Vertical"
+          },
+          "titulo": {
+            "type": "string",
+            "title": "Titulo"
+          },
+          "estado": {
+            "type": "string",
+            "enum": [
+              "ativo",
+              "pausado",
+              "arquivado"
+            ],
+            "title": "Estado"
+          },
+          "frequencia_min": {
+            "type": "integer",
+            "title": "Frequencia Min"
+          },
+          "hora_diario_min": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hora Diario Min"
+          },
+          "notificar": {
+            "type": "boolean",
+            "title": "Notificar"
+          },
+          "parametros": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Parametros"
+          },
+          "parametros_versao": {
+            "type": "integer",
+            "title": "Parametros Versao"
+          },
+          "opcoes": {
+            "$ref": "#/components/schemas/OpcoesSaida"
+          },
+          "fontes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Fontes"
+          },
+          "ultima_execucao_em": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ultima Execucao Em"
+          },
+          "ultima_falha_em": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ultima Falha Em"
+          },
+          "ultima_falha_msg": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ultima Falha Msg"
+          },
+          "criado_em": {
+            "type": "string",
+            "title": "Criado Em"
+          },
+          "atualizado_em": {
+            "type": "string",
+            "title": "Atualizado Em"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "vertical",
+          "titulo",
+          "estado",
+          "frequencia_min",
+          "hora_diario_min",
+          "notificar",
+          "parametros",
+          "parametros_versao",
+          "opcoes",
+          "fontes",
+          "ultima_execucao_em",
+          "ultima_falha_em",
+          "ultima_falha_msg",
+          "criado_em",
+          "atualizado_em"
+        ],
+        "title": "MonitoramentoSaida"
+      },
+      "OfertaSaida": {
+        "properties": {
+          "anuncio_id": {
+            "type": "integer",
+            "title": "Anuncio Id"
+          },
+          "fonte_slug": {
+            "type": "string",
+            "title": "Fonte Slug"
+          },
+          "codigo_na_fonte": {
+            "type": "string",
+            "title": "Codigo Na Fonte"
+          },
+          "link": {
+            "type": "string",
+            "title": "Link"
+          },
+          "titulo": {
+            "type": "string",
+            "title": "Titulo"
+          },
+          "finalidade": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finalidade"
+          },
+          "preco_venda_cent": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Preco Venda Cent"
+          },
+          "preco_aluguel_cent": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Preco Aluguel Cent"
+          },
+          "condominio_cent": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Condominio Cent"
+          },
+          "iptu_cent": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Iptu Cent"
+          },
+          "total_mensal_cent": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total Mensal Cent"
+          },
+          "total_completo": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total Completo"
+          },
+          "uf": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Uf"
+          },
+          "cidade": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cidade"
+          },
+          "bairro": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bairro"
+          },
+          "tipo_imovel": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tipo Imovel"
+          },
+          "area_m2": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Area M2"
+          },
+          "quartos": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quartos"
+          },
+          "banheiros": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Banheiros"
+          },
+          "vagas": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Vagas"
+          },
+          "primeira_vez": {
+            "type": "string",
+            "title": "Primeira Vez"
+          },
+          "ultima_vez": {
+            "type": "string",
+            "title": "Ultima Vez"
+          },
+          "favorito": {
+            "type": "boolean",
+            "title": "Favorito"
+          },
+          "excluido": {
+            "type": "boolean",
+            "title": "Excluido"
+          },
+          "motivo_exclusao": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Motivo Exclusao"
+          }
+        },
+        "type": "object",
+        "required": [
+          "anuncio_id",
+          "fonte_slug",
+          "codigo_na_fonte",
+          "link",
+          "titulo",
+          "finalidade",
+          "preco_venda_cent",
+          "preco_aluguel_cent",
+          "condominio_cent",
+          "iptu_cent",
+          "total_mensal_cent",
+          "total_completo",
+          "uf",
+          "cidade",
+          "bairro",
+          "tipo_imovel",
+          "area_m2",
+          "quartos",
+          "banheiros",
+          "vagas",
+          "primeira_vez",
+          "ultima_vez",
+          "favorito",
+          "excluido",
+          "motivo_exclusao"
+        ],
+        "title": "OfertaSaida",
+        "description": "Uma linha da lista do monitoramento (``listar_presencas``).\n\nNomes das colunas da ``oferta`` (D52); ``tipo_imovel`` é o slug. Sem coordenadas nem\ndistância (D119 item 1)."
+      },
+      "Opcoes": {
+        "properties": {
+          "queda_min_cent": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Queda Min Cent"
+          },
+          "sumico_apos": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sumico Apos"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "Opcoes",
+        "description": "``opcoes_json`` (D103 item 2); a validação fina é a de ``OpcoesMonitoramento``."
+      },
+      "OpcoesSaida": {
+        "properties": {
+          "queda_min_cent": {
+            "type": "integer",
+            "title": "Queda Min Cent"
+          },
+          "sumico_apos": {
+            "type": "integer",
+            "title": "Sumico Apos"
+          }
+        },
+        "type": "object",
+        "required": [
+          "queda_min_cent",
+          "sumico_apos"
+        ],
+        "title": "OpcoesSaida"
+      },
+      "Saude": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "const": "ok",
+            "title": "Status",
+            "default": "ok"
+          },
+          "agendador": {
+            "type": "boolean",
+            "title": "Agendador"
+          },
+          "autenticacao": {
+            "type": "string",
+            "enum": [
+              "token",
+              "desligada"
+            ],
+            "title": "Autenticacao"
+          }
+        },
+        "type": "object",
+        "required": [
+          "agendador",
+          "autenticacao"
+        ],
+        "title": "Saude"
+      },
+      "SumidoSaida": {
+        "properties": {
+          "anuncio_id": {
+            "type": "integer",
+            "title": "Anuncio Id"
+          },
+          "fonte_slug": {
+            "type": "string",
+            "title": "Fonte Slug"
+          },
+          "codigo_na_fonte": {
+            "type": "string",
+            "title": "Codigo Na Fonte"
+          },
+          "titulo": {
+            "type": "string",
+            "title": "Titulo"
+          },
+          "link": {
+            "type": "string",
+            "title": "Link"
+          },
+          "ultima_vez": {
+            "type": "string",
+            "title": "Ultima Vez"
+          },
+          "ausencias": {
+            "type": "integer",
+            "title": "Ausencias"
+          }
+        },
+        "type": "object",
+        "required": [
+          "anuncio_id",
+          "fonte_slug",
+          "codigo_na_fonte",
+          "titulo",
+          "link",
+          "ultima_vez",
+          "ausencias"
+        ],
+        "title": "SumidoSaida",
+        "description": "Um anúncio sumido (D98): ausente em ``ausencias`` verificações completas."
+      },
+      "ValidationError": {
+        "properties": {
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "type": "array",
+            "title": "Location"
+          },
+          "msg": {
+            "type": "string",
+            "title": "Message"
+          },
+          "type": {
+            "type": "string",
+            "title": "Error Type"
+          },
+          "input": {
+            "title": "Input"
+          },
+          "ctx": {
+            "type": "object",
+            "title": "Context"
+          }
+        },
+        "type": "object",
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "ValidationError"
+      },
+      "VerificacaoSaida": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "monitoramento_id": {
+            "type": "integer",
+            "title": "Monitoramento Id"
+          },
+          "origem": {
+            "type": "string",
+            "title": "Origem"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "baseline": {
+            "type": "boolean",
+            "title": "Baseline"
+          },
+          "iniciada_em": {
+            "type": "string",
+            "title": "Iniciada Em"
+          },
+          "finalizada_em": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finalizada Em"
+          },
+          "paginas": {
+            "type": "integer",
+            "title": "Paginas"
+          },
+          "itens_brutos": {
+            "type": "integer",
+            "title": "Itens Brutos"
+          },
+          "itens_validos": {
+            "type": "integer",
+            "title": "Itens Validos"
+          },
+          "itens_filtrados": {
+            "type": "integer",
+            "title": "Itens Filtrados"
+          },
+          "novos": {
+            "type": "integer",
+            "title": "Novos"
+          },
+          "quedas": {
+            "type": "integer",
+            "title": "Quedas"
+          },
+          "reaparecidos": {
+            "type": "integer",
+            "title": "Reaparecidos"
+          },
+          "estatisticas": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Estatisticas"
+          },
+          "erro": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Erro"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "monitoramento_id",
+          "origem",
+          "status",
+          "baseline",
+          "iniciada_em",
+          "finalizada_em",
+          "paginas",
+          "itens_brutos",
+          "itens_validos",
+          "itens_filtrados",
+          "novos",
+          "quedas",
+          "reaparecidos",
+          "estatisticas",
+          "erro"
+        ],
+        "title": "VerificacaoSaida"
+      },
+      "VerticalSaida": {
+        "properties": {
+          "slug": {
+            "type": "string",
+            "title": "Slug"
+          },
+          "nome": {
+            "type": "string",
+            "title": "Nome"
+          },
+          "fontes": {
+            "items": {
+              "$ref": "#/components/schemas/FonteSaida"
+            },
+            "type": "array",
+            "title": "Fontes"
+          }
+        },
+        "type": "object",
+        "required": [
+          "slug",
+          "nome",
+          "fontes"
+        ],
+        "title": "VerticalSaida"
+      }
+    },
+    "securitySchemes": {
+      "HTTPBearer": {
+        "type": "http",
+        "scheme": "bearer"
+      }
+    }
+  }
+}

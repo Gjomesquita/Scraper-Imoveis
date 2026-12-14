@@ -7,7 +7,8 @@ import { defineConfig, globalIgnores } from 'eslint/config';
 
 // ESLint em flat config: regras recomendadas de JS e TypeScript, hooks do React e Fast Refresh do Vite.
 export default defineConfig([
-  globalIgnores(['dist', 'coverage']),
+  // types.gen.ts é gerado do openapi.json (`npm run gen:types`, D115 item 8): não se edita.
+  globalIgnores(['dist', 'dev-dist', 'coverage', 'src/api/types.gen.ts']),
   {
     files: ['**/*.{ts,tsx}'],
     extends: [
@@ -19,6 +20,13 @@ export default defineConfig([
     languageOptions: {
       ecmaVersion: 2022,
       globals: globals.browser,
+    },
+  },
+  {
+    // O service worker roda no escopo do worker, sem DOM.
+    files: ['src/pwa/sw.ts'],
+    languageOptions: {
+      globals: globals.serviceworker,
     },
   },
   {

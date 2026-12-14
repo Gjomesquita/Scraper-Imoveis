@@ -25,6 +25,7 @@ from scraper_engine import FakeFetcher, VerticalError, VerticalRegistrada
 from scraper_platform import cli
 from scraper_platform.agendador import Agendador, job_id
 from scraper_platform.api import Recursos, create_app
+from scraper_platform.api.app import hosts_desta_maquina
 from scraper_platform.config import Config, ConfigError
 from scraper_platform.db import abrir, migrar
 from scraper_platform.store import (
@@ -197,10 +198,14 @@ def _conta(conn: sqlite3.Connection, tabela: str) -> int:
 def test_health_e_aberto_e_diz_se_ha_agendador(
     cliente: Cliente, agendador: Agendador, catalogo_livros: NovoLivros
 ) -> None:
-    assert cliente(token=False).get("/health").json() == {"status": "ok", "agendador": False}
+    assert cliente(token=False).get("/health").json() == {
+        "status": "ok",
+        "agendador": False,
+        "autenticacao": "token",
+    }
     r = cliente(agendador, token=False).get("/health")
     assert r.status_code == 200
-    assert r.json() == {"status": "ok", "agendador": True}
+    assert r.json() == {"status": "ok", "agendador": True, "autenticacao": "token"}
 
 
 def test_401_em_tudo_menos_health(cliente: Cliente, catalogo_livros: NovoLivros) -> None:
@@ -297,11 +302,152 @@ def test_cors_so_para_as_origens_configuradas(cliente: Cliente) -> None:
     assert sem.headers["access-control-allow-origin"] == ORIGEM
 
 
+@pytest.mark.parametrize("metodo", ["GET", "POST", "PUT", "PATCH", "DELETE"])
+def test_cors_libera_todos_os_metodos_da_api(cliente: Cliente, metodo: str) -> None:
+    """D114 item 1: favorito e exclusão usam PUT; o preflight de cada método passa."""
+    r = cliente().options(
+        "/monitoramentos/1/ofertas/1/favorito",
+        headers={
+            "Origin": ORIGEM,
+            "Access-Control-Request-Method": metodo,
+            "Access-Control-Request-Headers": "authorization,content-type",
+        },
+    )
+    assert r.status_code == 200
+    assert metodo in r.headers["access-control-allow-methods"]
+
+
 def test_create_app_recusa_token_curto(caminho_banco: Path) -> None:
     with pytest.raises(ConfigError, match="mínimo"):
         create_app(Config(db_path=caminho_banco, api_token="curto"))  # noqa: S106
     with pytest.raises(ConfigError, match="gerar-token"):
         create_app(Config(db_path=caminho_banco))
+
+
+# ---------------------------------------------------------------- modo desligada (D122)
+
+LOCAL = "http://127.0.0.1:8000"
+
+
+@pytest.fixture
+def cliente_local(
+    conn: sqlite3.Connection, caminho_banco: Path, livros_m: VerticalRegistrada
+) -> Iterator[Cliente]:
+    """``TestClient`` no modo ``desligada``, sem token, com ``Host`` 127.0.0.1:8000."""
+    abertos: list[TestClient] = []
+
+    def fabrica(agendador: Agendador | None = None, *, base_url: str = LOCAL) -> TestClient:
+        recursos = Recursos(
+            conn, agendador, resolver_vertical=_resolver(livros_m), agora=lambda: T0
+        )
+        config = Config(db_path=caminho_banco, cors_origins=(ORIGEM,), autenticacao="desligada")
+        c = TestClient(create_app(config, recursos=recursos), base_url=base_url)
+        c.__enter__()
+        abertos.append(c)
+        return c
+
+    yield fabrica
+    for c in abertos:
+        c.__exit__(None, None, None)
+
+
+def test_desligada_dispensa_o_token_e_o_health_diz_o_modo(
+    cliente_local: Cliente, catalogo_livros: NovoLivros
+) -> None:
+    c = cliente_local()
+    assert c.get("/health").json() == {
+        "status": "ok",
+        "agendador": False,
+        "autenticacao": "desligada",
+    }
+    assert c.get("/verticais").status_code == 200
+    assert c.get("/monitoramentos").json() == []
+    assert c.get("/openapi.json").status_code == 200
+    criado = c.post("/monitoramentos", json=_corpo())
+    assert criado.status_code == 201, criado.text
+    # Um Authorization qualquer não atrapalha: o modo ignora o token.
+    assert c.get("/verticais", headers={"Authorization": "Bearer errado"}).status_code == 200
+
+
+@pytest.mark.parametrize(
+    "host", ["127.0.0.1:8000", "localhost:8000", "[::1]:8000", "LOCALHOST:8000"]
+)
+def test_desligada_aceita_host_desta_maquina(cliente_local: Cliente, host: str) -> None:
+    c = cliente_local()
+    assert c.get("/monitoramentos", headers={"Host": host}).status_code == 200
+
+
+@pytest.mark.parametrize(
+    "host",
+    [
+        "atacante.test:8000",  # troca de DNS: o nome do site do atacante chega no Host
+        "atacante.test",
+        "127.0.0.1:9999",  # outra porta
+        "localhost",  # sem porta, com a API fora da 80
+        "192.168.0.10:8000",
+        "127.0.0.1.atacante.test:8000",
+    ],
+)
+def test_desligada_recusa_host_de_fora(cliente_local: Cliente, host: str) -> None:
+    c = cliente_local()
+    for caminho in ("/monitoramentos", "/health", "/openapi.json"):
+        r = c.get(caminho, headers={"Host": host})
+        assert r.status_code == 403, (caminho, host, r.status_code)
+        assert "Host" in r.json()["detail"]
+
+
+def test_desligada_so_aceita_origens_do_cors(cliente_local: Cliente) -> None:
+    c = cliente_local()
+    ok = c.get("/monitoramentos", headers={"Origin": ORIGEM})
+    assert ok.status_code == 200
+    assert ok.headers["access-control-allow-origin"] == ORIGEM
+    for origem in (
+        "http://intruso.test",
+        "null",
+        f"{ORIGEM}.intruso.test",
+        "http://127.0.0.1:8000",
+    ):
+        for metodo, caminho in (
+            ("GET", "/monitoramentos"),
+            ("POST", "/monitoramentos/1/executar"),
+            ("GET", "/health"),
+        ):
+            r = c.request(metodo, caminho, headers={"Origin": origem})
+            assert r.status_code == 403, (origem, metodo, caminho, r.status_code)
+            assert "origem" in r.json()["detail"]
+    # Sem Origin (curl, scripts): passa.
+    assert c.get("/monitoramentos").status_code == 200
+
+
+def test_desligada_preflight_segue_com_o_cors(cliente_local: Cliente) -> None:
+    c = cliente_local()
+    preflight = {
+        "Access-Control-Request-Method": "PUT",
+        "Access-Control-Request-Headers": "content-type",
+    }
+    ok = c.options("/monitoramentos/1/ofertas/1/favorito", headers={"Origin": ORIGEM, **preflight})
+    assert ok.status_code == 200
+    assert ok.headers["access-control-allow-origin"] == ORIGEM
+    fora = c.options("/monitoramentos", headers={"Origin": "http://intruso.test", **preflight})
+    assert fora.status_code == 400
+
+
+def test_hosts_desta_maquina_omitem_a_porta_so_na_80() -> None:
+    assert hosts_desta_maquina(8000) == {"127.0.0.1:8000", "localhost:8000", "[::1]:8000"}
+    assert {"127.0.0.1", "localhost", "[::1]"} <= hosts_desta_maquina(80)
+
+
+@pytest.mark.parametrize("host", ["127.0.0.1", "::1", "localhost", " LocalHost "])
+def test_create_app_desligada_aceita_host_local_sem_token(caminho_banco: Path, host: str) -> None:
+    create_app(Config(db_path=caminho_banco, host=host, autenticacao="desligada"))
+
+
+@pytest.mark.parametrize("host", ["0.0.0.0", "192.168.0.10", "::", "minha-maquina"])  # noqa: S104
+def test_create_app_desligada_recusa_host_de_fora(caminho_banco: Path, host: str) -> None:
+    with pytest.raises(ConfigError, match="IMOVEIS_AUTH=token"):
+        create_app(
+            Config(db_path=caminho_banco, api_token=TOKEN, host=host, autenticacao="desligada")
+        )
 
 
 # ---------------------------------------------------------------- verticais
@@ -400,7 +546,8 @@ def test_crud_de_monitoramento(cliente: Cliente, catalogo_livros: NovoLivros) ->
         ({"frequencia_min": 1440}, "CHECK"),  # diário sem hora
         ({"hora_diario_min": 1440, "frequencia_min": 1440}, "CHECK"),
         ({"titulo": "   "}, "CHECK"),
-        ({"referencia_uf": "sp"}, "CHECK"),
+        ({"referencia_cidade": "Santos"}, "referencia_cidade"),  # D119 item 1
+        ({"referencia_uf": "SP"}, "referencia_uf"),
         ({"vertical": "outra"}, "outra"),  # vertical não instalada
         ({"fontes": ["nao-existe"]}, "nao-existe"),
         ({"opcoes": {"sumico_apos": 0}}, "sumico_apos"),
@@ -462,20 +609,19 @@ def test_alterar_e_atomico(
     assert not conn.in_transaction
 
 
-def test_alterar_referencias(cliente: Cliente, catalogo_livros: NovoLivros) -> None:
-    """D113 item 3: ``referencia_cidade`` e ``referencia_uf`` editáveis; ``null`` limpa."""
+def test_sem_cidade_de_referencia(cliente: Cliente, catalogo_livros: NovoLivros) -> None:
+    """D119 item 1: a referência sai da API; enviar é chave desconhecida (422) e a saída não a traz.
+
+    As colunas ``referencia_cidade`` e ``referencia_uf`` continuam no banco, sem uso.
+    """
     c = cliente()
-    mid = c.post("/monitoramentos", json=_corpo()).json()["id"]
-    r = c.patch(
-        f"/monitoramentos/{mid}", json={"referencia_cidade": "Santos", "referencia_uf": "SP"}
-    )
-    assert r.status_code == 200, r.text
-    assert (r.json()["referencia_cidade"], r.json()["referencia_uf"]) == ("Santos", "SP")
-    r = c.patch(f"/monitoramentos/{mid}", json={"referencia_uf": "sp"})
-    assert r.status_code == 422 and "CHECK" in r.text
-    assert c.get(f"/monitoramentos/{mid}").json()["referencia_uf"] == "SP"
-    r = c.patch(f"/monitoramentos/{mid}", json={"referencia_cidade": None, "referencia_uf": None})
-    assert (r.json()["referencia_cidade"], r.json()["referencia_uf"]) == (None, None)
+    mon = c.post("/monitoramentos", json=_corpo()).json()
+    assert not {"referencia_cidade", "referencia_uf"} & set(mon)
+    for campo, valor in (("referencia_cidade", "Santos"), ("referencia_uf", "SP")):
+        r = c.patch(f"/monitoramentos/{mon['id']}", json={campo: valor})
+        assert r.status_code == 422 and campo in r.text, r.text
+    assert c.get(f"/monitoramentos/{mon['id']}").json() == mon
+    assert not {"referencia_cidade", "referencia_uf"} & set(c.get("/monitoramentos").json()[0])
 
 
 def test_listas_tem_teto_de_200(cliente: Cliente, catalogo_livros: NovoLivros) -> None:
@@ -672,6 +818,39 @@ def test_ofertas_verificacoes_e_eventos_paginados(
     assert r.status_code == 200 and r.json() == {"marcados": nao_vistos}
     assert c.post(f"/monitoramentos/{mon}/eventos/vistos").json() == {"marcados": 0}
     assert c.post("/monitoramentos/999/eventos/vistos").status_code == 404
+
+
+def test_lista_de_ofertas_traz_uf_tipo_e_atributos(
+    cliente: Cliente,
+    mon: int,
+    rodar: Callable[..., ResumoVerificacao],
+    item: Callable[..., dict[str, Any]],
+) -> None:
+    """D114 item 2: UF, tipo (slug, D52), área, quartos, banheiros e vagas da oferta corrente."""
+    sem_atributos = {k: None for k in ("tipo_imovel", "area_m2", "quartos", "banheiros", "vagas")}
+    rodar([item("1"), item("2", uf=None, atributos=sem_atributos)], minutos=0)
+    lista = {
+        o["codigo_na_fonte"]: o for o in cliente().get(f"/monitoramentos/{mon}/ofertas").json()
+    }
+    campos = ("uf", "cidade", "tipo_imovel", "area_m2", "quartos", "banheiros", "vagas")
+    assert {k: lista["1"][k] for k in campos} == {
+        "uf": "SP",
+        "cidade": "Santos",
+        "tipo_imovel": "apartamento",
+        "area_m2": 80.0,
+        "quartos": 2,
+        "banheiros": 1,
+        "vagas": 1,
+    }
+    assert {k: lista["2"][k] for k in campos} == {
+        "uf": None,
+        "cidade": "Santos",
+        "tipo_imovel": None,
+        "area_m2": None,
+        "quartos": None,
+        "banheiros": None,
+        "vagas": None,
+    }
 
 
 def test_lista_de_ofertas_esconde_excluidos(
@@ -898,14 +1077,14 @@ def test_lifespan_abre_banco_e_hospeda_agendador(
 ) -> None:
     """Sem ``recursos``: o ``lifespan`` abre o banco e, se ligado, o agendador (D111 item 1)."""
     with TestClient(create_app(_config(caminho_banco, scheduler_enabled=False))) as c:
-        assert c.get("/health").json() == {"status": "ok", "agendador": False}
+        assert c.get("/health").json()["agendador"] is False
         assert c.get("/monitoramentos", headers=AUTH).json() == []
         assert (
             c.post("/busca", headers=AUTH, json={"vertical": "x", "parametros": {}}).status_code
             == 503
         )
     with TestClient(create_app(_config(caminho_banco, scheduler_enabled=True))) as c:
-        assert c.get("/health").json() == {"status": "ok", "agendador": True}
+        assert c.get("/health").json()["agendador"] is True
 
 
 def test_lifespan_recusa_banco_nao_migrado(tmp_path: Path) -> None:
@@ -942,7 +1121,13 @@ def uvicorn_falso(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
 
 
 def _ambiente(monkeypatch: pytest.MonkeyPatch, valores: Mapping[str, str]) -> None:
-    for nome in ("IMOVEIS_API_TOKEN", "IMOVEIS_HOST", "IMOVEIS_PORT", "IMOVEIS_CORS_ORIGINS"):
+    for nome in (
+        "IMOVEIS_API_TOKEN",
+        "IMOVEIS_HOST",
+        "IMOVEIS_PORT",
+        "IMOVEIS_CORS_ORIGINS",
+        "IMOVEIS_AUTH",
+    ):
         monkeypatch.delenv(nome, raising=False)
     for nome, valor in valores.items():
         monkeypatch.setenv(nome, valor)
@@ -980,6 +1165,41 @@ def test_servir_recusa_token_ausente_ou_curto(
     _ambiente(monkeypatch, {} if token is None else {"IMOVEIS_API_TOKEN": token})
     assert cli.main(["--db", str(db), "servir"]) == 1
     assert "IMOVEIS_API_TOKEN" in capsys.readouterr().err
+    assert uvicorn_falso == []
+
+
+def test_servir_desligada_sobe_sem_token_e_avisa_no_log(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    uvicorn_falso: list[dict[str, Any]],
+) -> None:
+    db = tmp_path / "s.db"
+    cli.main(["--db", str(db), "migrar"])
+    _ambiente(monkeypatch, {"IMOVEIS_AUTH": "desligada"})
+    with caplog.at_level("WARNING", logger="scraper_platform.api"):
+        assert cli.main(["--db", str(db), "servir"]) == 0
+    assert len(uvicorn_falso) == 1
+    assert uvicorn_falso[0]["host"] == "127.0.0.1"
+    assert "sem token" in caplog.text
+
+
+def test_servir_desligada_recusa_host_de_fora(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    uvicorn_falso: list[dict[str, Any]],
+) -> None:
+    db = tmp_path / "s.db"
+    cli.main(["--db", str(db), "migrar"])
+    capsys.readouterr()
+    _ambiente(
+        monkeypatch,
+        {"IMOVEIS_AUTH": "desligada", "IMOVEIS_HOST": "0.0.0.0", "IMOVEIS_API_TOKEN": TOKEN},  # noqa: S104
+    )
+    assert cli.main(["--db", str(db), "servir"]) == 1
+    erro = capsys.readouterr().err
+    assert "IMOVEIS_AUTH=desligada" in erro and "0.0.0.0" in erro  # noqa: S104
     assert uvicorn_falso == []
 
 
@@ -1033,3 +1253,14 @@ def test_config_da_api() -> None:
     for porta in ("http", "0", "70000"):
         with pytest.raises(ConfigError, match="IMOVEIS_PORT"):
             Config.do_ambiente({"IMOVEIS_PORT": porta})
+
+
+def test_config_imoveis_auth() -> None:
+    """D122 item 1: ``token`` é o padrão; ``desligada`` é a outra opção."""
+    assert Config.do_ambiente({}).autenticacao == "token"
+    assert Config.do_ambiente({"IMOVEIS_AUTH": " "}).autenticacao == "token"
+    assert Config.do_ambiente({"IMOVEIS_AUTH": "token"}).autenticacao == "token"
+    assert Config.do_ambiente({"IMOVEIS_AUTH": " Desligada "}).autenticacao == "desligada"
+    for valor in ("off", "false", "nenhuma"):
+        with pytest.raises(ConfigError, match="IMOVEIS_AUTH"):
+            Config.do_ambiente({"IMOVEIS_AUTH": valor})

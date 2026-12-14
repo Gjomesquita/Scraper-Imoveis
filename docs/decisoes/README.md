@@ -37,6 +37,8 @@ As quatro que o plano de bootstrap exige antes do código, todas já decididas:
 - Interface: PWA mantida (D22); PWA apenas ou app nativo segue em aberto.
 - Rodada autorizada de requisições à OLX (terrenos, comércio, cidade, latência).
 - Repetir a verificação de conectividade no servidor final (D10).
+- Banco: tirar as colunas `monitoramento.referencia_cidade` e `referencia_uf`, sem uso desde a D119 (migração nova; a `0001_inicial.sql` não se edita, D103).
+- S11: como o modo `IMOVEIS_AUTH=desligada` fica no Docker, onde a API escuta em `0.0.0.0` (D122, Consequências).
 
 ## Decisões a partir da D42
 
@@ -114,3 +116,12 @@ As quatro que o plano de bootstrap exige antes do código, todas já decididas:
 | D111 | [Processo da API, execução manual e busca avulsa (S8)](0111-processo-da-api.md) | Decidido |
 | D112 | [Contrato da API HTTP (S8)](0112-contrato-da-api.md) | Decidido |
 | D113 | [Ajustes e lacunas da API (S8)](0113-ajustes-da-api.md) | Decidido |
+| D114 | [Ajustes do servidor para o front (S9)](0114-ajustes-do-servidor-para-o-front.md) | Decidido |
+| D115 | [Escopo e escolhas do front PWA mínimo (S9)](0115-front-pwa-minimo.md) | Decidido |
+| D116 | [Formato das dicas de interface (`x-ui`) no schema da vertical](0116-formato-x-ui.md) | Decidido |
+| D117 | [Ajustes e lacunas do front (S9)](0117-ajustes-do-front.md) | Decidido |
+| D119 | [Várias cidades, sem cidade de referência, terreno visível](0119-cidades-sem-referencia-e-terreno.md) | Decidido |
+| D120 | [A busca é por cidades, de qualquer UF](0120-busca-por-cidades.md) | Decidido |
+| D121 | [A busca na OLX é por cidade, na URL](0121-busca-por-cidade-na-url.md) | Decidido |
+| D122 | [Autenticação opcional na API local](0122-autenticacao-opcional-local.md) | Decidido |
+| D123 | [Filtros de cidade e tipo na lista de ofertas](0123-filtros-de-cidade-e-tipo-nas-ofertas.md) | Decidido |

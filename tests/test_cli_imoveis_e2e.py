@@ -57,13 +57,14 @@ def test_cli_reproduz_o_golden_da_vertical(caso: str) -> None:
     assert stats[0]["erros_schema"] == {}
 
 
-def test_cli_filtro_de_cidade_via_params() -> None:
+def test_cli_filtro_de_cidades_via_params() -> None:
     pagina = (FIXTURES / "aluguel_pagina_completa" / "page.html").as_uri()
-    proc = scrape("--url", pagina, "--params", json.dumps({"cidade": "São Paulo"}))
+    cidades = [{"uf": "SP", "nome": "São Paulo"}]  # D120 item 1
+    proc = scrape("--url", pagina, "--params", json.dumps({"cidades": cidades}))
     assert proc.returncode == 0, proc.stderr.decode("utf-8", "replace")
     itens = linhas_json(proc.stdout)
     assert itens
-    assert all(i["cidade"] == "São Paulo" for i in itens)
+    assert all((i["uf"], i["cidade"]) == ("SP", "São Paulo") for i in itens)
 
 
 def test_cli_recusa_http_fora_do_host_da_spec() -> None:
@@ -79,15 +80,20 @@ def test_cli_recusa_http_fora_do_host_da_spec() -> None:
 # injetado (FakeFetcher), relógio falso e o CurlCffiFetcher trocado por um que falha.
 
 
+#: Uma cidade (D120 item 1).
+SP = [{"uf": "SP", "nome": "Santos"}]
+
+
 @pytest.mark.parametrize(
     ("params", "trecho"),
     [
-        ({"finalidade": "aluguel", "uf": "SP", "tipos": ["terreno"]}, "D92"),
-        ({"finalidade": "aluguel", "uf": "SP", "tipos": ["comercial"]}, "D92"),
-        ({"finalidade": "aluguel"}, "uf"),
-        ({"uf": "SP"}, "finalidade"),
-        ({"finalidade": "venda", "uf": "SP", "preco_min_cent": "1500"}, "preco_min_cent"),
-        ({"finalidade": "venda", "uf": "XX"}, "27 UFs"),
+        ({"finalidade": "aluguel", "cidades": SP, "tipos": ["terreno"]}, "D92"),
+        ({"finalidade": "aluguel", "cidades": SP, "tipos": ["comercial"]}, "D92"),
+        ({"finalidade": "aluguel"}, "cidades"),
+        ({"finalidade": "aluguel", "uf": "SP", "cidades": SP}, "uf"),
+        ({"cidades": SP}, "finalidade"),
+        ({"finalidade": "venda", "cidades": SP, "preco_min_cent": "1500"}, "preco_min_cent"),
+        ({"finalidade": "venda", "cidades": [{"uf": "XX", "nome": "X"}]}, "27 UFs"),
     ],
 )
 def test_cli_params_invalidos_saem_2_sem_requisicao(params: dict[str, object], trecho: str) -> None:

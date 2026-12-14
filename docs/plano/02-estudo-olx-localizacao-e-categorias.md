@@ -1,5 +1,7 @@
 # Estudo S1: como a OLX codifica localização e categorias
 
+> **Nota (2026-12-13, D121):** desde 2026-12-10 o rodapé publica cidades no formato `estado-{uf}/{cidade}`, sem região, e a verificação de 2026-12-12 (`docs/fontes/olx-imoveis.md`) confirmou que o nível cidade é respeitado. As seções 1.2 a 1.6 descrevem o estado anterior.
+
 Data: 2026-12-04. Escopo: somente as páginas já salvas (`poc1/fixtures/*.html` e `poc3/fixtures/*.html`, 9 páginas, 450 itens `ads` com `listId`, 310 anúncios únicos). **Nenhuma requisição nova foi feita.** Marcação: **[V]** verificado nos arquivos (arquivo e trecho citados); **[NV]** não verificado (hipótese ou lacuna).
 
 Método: decodifiquei o payload `self.__next_f.push` de cada fixture e li as chaves com `value_after` (`s1/jx.py`). Os scripts de análise ficaram no scratchpad (`...\scratchpad\s1\`: `dec.py`, `an*.py`); nada foi gravado nos arquivos existentes. Abreviações: A, B, C, D = `poc1/fixtures/{A_path_chrome, B_path_chrome110, C_query_precos, D_query_pagina2}.html`; VG, VA, VC, VT, AA = `poc3/fixtures/{venda_geral, venda_apartamentos, venda_casas, venda_terrenos, aluguel_apartamentos}.html`.

@@ -1,7 +1,8 @@
 """Configuração da plataforma por variáveis ``IMOVEIS_*`` (D108 item 7), sem Pydantic (D104).
 
 Variáveis usadas: ``IMOVEIS_DB_PATH``, ``IMOVEIS_SCHEDULER_ENABLED`` e, desde a S8 (D11, D112),
-``IMOVEIS_API_TOKEN``, ``IMOVEIS_CORS_ORIGINS``, ``IMOVEIS_HOST`` e ``IMOVEIS_PORT``.
+``IMOVEIS_API_TOKEN``, ``IMOVEIS_CORS_ORIGINS``, ``IMOVEIS_HOST`` e ``IMOVEIS_PORT``, e desde a
+D122, ``IMOVEIS_AUTH``.
 ``IMOVEIS_TZ`` não é usada (D108 item 1). As do Web Push e do motor (``IMOVEIS_FETCH_PROFILE``,
 ``IMOVEIS_SPEC_DIRS``...) ficam para quando houver uso. O arquivo ``.env`` não é lido aqui: as
 variáveis vêm do ambiente do processo (D110 item 5, D112 item 1).
@@ -13,6 +14,7 @@ import os
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Literal
 
 #: Padrões do ``.env.example``.
 DB_PATH_PADRAO = "./data/imoveis.db"
@@ -20,6 +22,12 @@ HOST_PADRAO = "127.0.0.1"
 PORTA_PADRAO = 8000
 #: Tamanho mínimo do token da API (D112 item 2).
 TOKEN_MINIMO = 32
+
+#: Modo de autenticação da API (D122 item 1): ``token`` (padrão, D112) ou ``desligada``.
+Autenticacao = Literal["token", "desligada"]
+AUTENTICACAO_PADRAO: Autenticacao = "token"
+#: Endereços desta máquina em que o modo ``desligada`` vale (D122 item 2).
+HOSTS_LOCAIS = frozenset({"127.0.0.1", "::1", "localhost"})
 
 _VERDADEIRO = frozenset({"1", "true", "t", "yes", "y", "on", "sim", "s"})
 _FALSO = frozenset({"0", "false", "f", "no", "n", "off", "nao", "não"})
@@ -57,6 +65,17 @@ def _lista(valor: str | None) -> tuple[str, ...]:
     return tuple(p.strip() for p in (valor or "").split(",") if p.strip())
 
 
+def _autenticacao(valor: str | None) -> Autenticacao:
+    if valor is None or not valor.strip():
+        return AUTENTICACAO_PADRAO
+    v = valor.strip().lower()
+    if v == "token":
+        return "token"
+    if v == "desligada":
+        return "desligada"
+    raise ConfigError(f"IMOVEIS_AUTH={valor!r}: use token ou desligada")
+
+
 def confere_token(token: str) -> None:
     """Token obrigatório, com pelo menos ``TOKEN_MINIMO`` caracteres (D112 item 2)."""
     if not token:
@@ -78,6 +97,8 @@ class Config:
     cors_origins: tuple[str, ...] = ()
     host: str = HOST_PADRAO
     port: int = PORTA_PADRAO
+    #: ``token`` exige ``Authorization: Bearer``; ``desligada`` só aceita esta máquina (D122).
+    autenticacao: Autenticacao = AUTENTICACAO_PADRAO
 
     @classmethod
     def do_ambiente(cls, ambiente: Mapping[str, str] | None = None) -> Config:
@@ -93,4 +114,18 @@ class Config:
             cors_origins=_lista(env.get("IMOVEIS_CORS_ORIGINS")),
             host=(env.get("IMOVEIS_HOST") or "").strip() or HOST_PADRAO,
             port=_porta(env.get("IMOVEIS_PORT")),
+            autenticacao=_autenticacao(env.get("IMOVEIS_AUTH")),
+        )
+
+
+def confere_autenticacao(config: Config) -> None:
+    """Token válido no modo ``token`` (D112 item 2, D122 item 5); no ``desligada``, a API só
+    pode escutar nesta máquina (D122 item 2)."""
+    if config.autenticacao == "token":
+        confere_token(config.api_token)
+        return
+    if config.host.strip().lower() not in HOSTS_LOCAIS:
+        raise ConfigError(
+            f"IMOVEIS_AUTH=desligada só vale com IMOVEIS_HOST em 127.0.0.1, ::1 ou localhost "
+            f"(está {config.host!r}); para aceitar pedidos de fora, use IMOVEIS_AUTH=token"
         )

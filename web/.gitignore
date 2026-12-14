@@ -7,3 +7,6 @@ dist/
 
 # Cobertura de testes
 coverage/
+
+# Service worker de desenvolvimento do vite-plugin-pwa
+dev-dist/

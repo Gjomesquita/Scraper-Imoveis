@@ -1,0 +1,29 @@
+{
+  "versao_redutor": "1.0.0",
+  "caso": "cidade_com_expansao",
+  "descricao": "Página 1 de casas à venda de uma cidade pequena (MG) com expansionLoc (index 22): 22 itens da cidade pedida e depois 28 de cidades próximas; totalOfAds do conjunto expandido.",
+  "sintetico": false,
+  "data_captura": "2026-12-12",
+  "entrada": "live-2026-12-12-cidade/04_paraisopolis_casas.html",
+  "entrada_sha256": "cf121ca4b11c7457e8c882cb74f7d4d1dfa47d48e0a38d4fb60a280c2b82a545",
+  "categoria_id": "1001",
+  "pagina": 1,
+  "parametros_busca": {
+    "caminho": "/imoveis/venda/casas/estado-mg/paraisopolis",
+    "consulta": {}
+  },
+  "total_de_anuncios": 97390,
+  "tamanho_pagina": 50,
+  "itens": 50,
+  "slots": 7,
+  "origem": "página inteira capturada ao vivo (docs/fontes/olx-imoveis.md, seção 'Verificação de 2026-12-12')",
+  "pagina_pedida": 1,
+  "caminho_canonico": "/imoveis/venda/casas/estado-mg/paraisopolis",
+  "exercita": [
+    "D121 item 3: a página com expansionLoc é a última da busca",
+    "D121 item 1, D120 item 2: os itens depois do índice da expansão são de outras cidades e saem pelo filtro de cidade (cidade_diferente)"
+  ],
+  "indice_expansao": 22,
+  "itens_da_cidade_pedida": 22,
+  "ids_injetados": []
+}

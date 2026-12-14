@@ -93,7 +93,7 @@ def test_criar_monitoramento_guarda_parametros_sem_nulos_e_opcoes_padrao(
             "Santos",
             60,
             {
-                "cidade": "Santos",
+                "cidades": [{"uf": "SP", "nome": "Santos"}],
                 "bairro": None,
                 "tipos": ["casa", None],
                 "faixa": {"a": 1, "b": None},
@@ -103,7 +103,11 @@ def test_criar_monitoramento_guarda_parametros_sem_nulos_e_opcoes_padrao(
     )
     m = obter_monitoramento(conn, mid)
     assert m is not None
-    assert m.parametros == {"cidade": "Santos", "tipos": ["casa"], "faixa": {"a": 1}}
+    assert m.parametros == {
+        "cidades": [{"uf": "SP", "nome": "Santos"}],
+        "tipos": ["casa"],
+        "faixa": {"a": 1},
+    }
     assert m.opcoes == OpcoesMonitoramento(queda_min_cent=100, sumico_apos=3)
     assert json.loads(conn.execute("SELECT opcoes_json FROM monitoramento").fetchone()[0]) == {
         "queda_min_cent": 100,
@@ -194,13 +198,13 @@ def test_atualizar_e_excluir_monitoramento(conn: sqlite3.Connection, mon: int) -
         titulo="Novo título",
         estado="pausado",
         notificar=False,
-        parametros={"cidade": "Guarujá", "x": None},
+        parametros={"cidades": [{"uf": "SP", "nome": "Guarujá"}], "x": None},
         opcoes=OpcoesMonitoramento(queda_min_cent=5000, sumico_apos=2),
     )
     m = obter_monitoramento(conn, mon)
     assert m is not None
     assert (m.titulo, m.estado, m.notificar) == ("Novo título", "pausado", False)
-    assert m.parametros == {"cidade": "Guarujá"}
+    assert m.parametros == {"cidades": [{"uf": "SP", "nome": "Guarujá"}]}
     assert m.opcoes.sumico_apos == 2
     assert m.atualizado_em == "2026-12-08T12:00:00Z"
     with pytest.raises(ValueError, match="estado"):

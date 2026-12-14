@@ -11,6 +11,8 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from scraper_platform.config import Autenticacao
+
 EstadoMonitoramento = Literal["ativo", "pausado", "arquivado"]
 
 
@@ -27,6 +29,8 @@ class Saude(BaseModel):
     status: Literal["ok"] = "ok"
     #: O agendador roda neste processo (D111 item 1, D112 item 3).
     agendador: bool
+    #: Modo da API (D122 item 4): com ``desligada``, o front não pede token.
+    autenticacao: Autenticacao
 
 
 class FonteSaida(BaseModel):
@@ -66,8 +70,6 @@ class MonitoramentoEntrada(_Fechado):
     opcoes: Opcoes | None = None
     #: Slugs das fontes; vazio = todas as fontes da vertical (I10).
     fontes: list[str] = Field(default_factory=list)
-    referencia_cidade: str | None = None
-    referencia_uf: str | None = None
 
 
 class MonitoramentoAlteracao(_Fechado):
@@ -81,9 +83,6 @@ class MonitoramentoAlteracao(_Fechado):
     parametros: dict[str, Any] | None = None
     opcoes: Opcoes | None = None
     fontes: list[str] | None = None
-    #: ``null`` limpa (D113 item 3).
-    referencia_cidade: str | None = None
-    referencia_uf: str | None = None
 
 
 class MonitoramentoSaida(BaseModel):
@@ -99,8 +98,6 @@ class MonitoramentoSaida(BaseModel):
     opcoes: OpcoesSaida
     #: Fontes escolhidas; vazio = todas as fontes da vertical (I10).
     fontes: list[str]
-    referencia_cidade: str | None
-    referencia_uf: str | None
     ultima_execucao_em: str | None
     ultima_falha_em: str | None
     ultima_falha_msg: str | None
@@ -121,7 +118,11 @@ class EventosVistos(BaseModel):
 
 
 class OfertaSaida(BaseModel):
-    """Uma linha da lista do monitoramento (``listar_presencas``)."""
+    """Uma linha da lista do monitoramento (``listar_presencas``).
+
+    Nomes das colunas da ``oferta`` (D52); ``tipo_imovel`` é o slug. Sem coordenadas nem
+    distância (D119 item 1).
+    """
 
     anuncio_id: int
     fonte_slug: str
@@ -135,8 +136,14 @@ class OfertaSaida(BaseModel):
     iptu_cent: int | None
     total_mensal_cent: int | None
     total_completo: bool | None
+    uf: str | None
     cidade: str | None
     bairro: str | None
+    tipo_imovel: str | None
+    area_m2: float | None
+    quartos: int | None
+    banheiros: int | None
+    vagas: int | None
     primeira_vez: str
     ultima_vez: str
     favorito: bool

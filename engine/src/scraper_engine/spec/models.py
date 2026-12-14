@@ -146,7 +146,11 @@ class ExtractSpec(_SpecModel):
     - ``canonical_key`` (D90): chave do payload com a URL canônica da página servida; sem
       ela, nada é conferido;
     - ``page_index_key`` (D91): chave do payload com o índice da página servida; sem ela,
-      nada é conferido.
+      nada é conferido;
+    - ``expansion_key`` (D121 item 3): chave do payload que marca que a fonte completou a
+      página com resultados de fora do pedido (por exemplo, uma região ampliada); presente com
+      valor não vazio (nem nulo, falso, texto, lista ou objeto vazio), a página é aproveitada e
+      é a última da busca. Sem ela, nada é conferido.
     """
 
     type: Literal["rsc_json"]
@@ -157,6 +161,7 @@ class ExtractSpec(_SpecModel):
     page_size_key: str | None = None
     canonical_key: str | None = None
     page_index_key: str | None = None
+    expansion_key: str | None = None
 
 
 class RateLimitSpec(_SpecModel):
@@ -294,30 +299,48 @@ class SearchSpec(_SpecModel):
       um segmento em que algum marcador não tem valor (ausente, nulo ou lista vazia) é omitido;
     - ``maps``: por parâmetro, valor -> trecho de caminho (literal, pode ter ``/``); com mapa,
       valor sem entrada é erro de uso; sem mapa, o valor entra como texto escapado;
-    - ``expand``: parâmetro de lista que gera uma busca por elemento (D80); lista vazia ou
-      ausente gera uma só busca, com os segmentos dele omitidos;
-    - ``expand_paths``: caminho próprio por valor do parâmetro de ``expand`` (D94), no formato
-      ``{parametro_do_expand: {valor: [segmentos]}}``; a busca desse valor usa a lista dada no
-      lugar de ``path``, com os mesmos marcadores, ``maps`` e regras; valores não listados
-      seguem ``path``;
+    - ``expand``: um nome ou uma lista de nomes de parâmetro de lista (D80, D120 item 3); cada
+      elemento gera uma busca e, com vários nomes, as buscas são o produto das listas, na ordem
+      dada (o primeiro nome varia por último); lista vazia ou ausente não multiplica, e os
+      segmentos daquele parâmetro são omitidos;
+    - ``expand_paths``: caminho próprio por valor de um parâmetro de ``expand`` (D94), no
+      formato ``{parametro_do_expand: {valor: [segmentos]}}``; a busca desse valor usa a lista
+      dada no lugar de ``path``, com os mesmos marcadores, ``maps`` e regras; valores não
+      listados seguem ``path``. No máximo um dos parâmetros de ``expand`` tem caminho próprio
+      (D120 item 3);
+    - ``expand_objects``: parâmetros de ``expand`` cujos elementos são objetos (D121 item 2),
+      no formato ``{parametro_do_expand: [chaves]}``; cada elemento tem exatamente essas
+      chaves, que são somadas aos parâmetros daquela busca (sem produto entre elas). As chaves
+      são citadas em ``path`` no lugar do próprio parâmetro, que não vai para o caminho nem
+      tem caminho próprio;
     - ``query``: nome na URL -> ``QueryParamSpec``; valor ausente ou nulo não entra.
     """
 
     base_url: str | None = None
     path: list[str] = Field(default_factory=list)
     maps: dict[str, dict[str, str]] = Field(default_factory=dict)
-    expand: str | None = None
+    expand: str | list[str] | None = None
     expand_paths: dict[str, dict[str, list[str]]] = Field(default_factory=dict)
+    expand_objects: dict[str, list[str]] = Field(default_factory=dict)
     query: dict[str, QueryParamSpec] = Field(default_factory=dict)
 
-    def caminhos_alternativos(self) -> dict[str, list[str]]:
-        """Valor do parâmetro de ``expand`` -> segmentos próprios (D94); vazio se não houver."""
+    def nomes_expand(self) -> list[str]:
+        """Os parâmetros de ``expand``, na ordem dada (D120 item 3); vazio sem ``expand``."""
         if self.expand is None:
-            return {}
-        return self.expand_paths.get(self.expand, {})
+            return []
+        return [self.expand] if isinstance(self.expand, str) else list(self.expand)
+
+    def param_com_caminho(self) -> str | None:
+        """O parâmetro de ``expand`` que tem caminho próprio em ``expand_paths`` (D94)."""
+        return next((n for n in self.nomes_expand() if n in self.expand_paths), None)
+
+    def caminhos_alternativos(self) -> dict[str, list[str]]:
+        """Valor do parâmetro com caminho próprio -> segmentos (D94); vazio se não houver."""
+        nome = self.param_com_caminho()
+        return self.expand_paths[nome] if nome is not None else {}
 
     def caminho_para(self, valor: Any) -> list[str]:
-        """Segmentos da busca em que o parâmetro de ``expand`` vale ``valor`` (D94)."""
+        """Segmentos da busca em que o parâmetro com caminho próprio vale ``valor`` (D94)."""
         if isinstance(valor, (str, int)) and not isinstance(valor, bool):
             proprio = self.caminhos_alternativos().get(str(valor))
             if proprio is not None:
@@ -357,30 +380,80 @@ class SearchSpec(_SpecModel):
             resultado.append(caminho + "/" if interrompido else caminho)
         return resultado
 
+    def _valida_objetos(self, nomes: list[str], no_path: set[str]) -> None:
+        """D121 item 2: ``expand_objects`` só de parâmetros de ``expand``, com chaves citadas
+        em ``path``, sem repetir nem colidir com outro parâmetro de ``expand``; o próprio
+        parâmetro não vai para o caminho nem tem caminho próprio."""
+        fora = sorted(set(self.expand_objects) - set(nomes))
+        if fora:
+            raise ValueError(
+                f"expand_objects de parâmetros que não são de expand: {', '.join(fora)}"
+            )
+        citados = set(self.params_do_caminho())
+        for nome, chaves in self.expand_objects.items():
+            if not chaves:
+                raise ValueError(f"expand_objects.{nome}: lista de chaves vazia")
+            repetidas = sorted({c for c in chaves if chaves.count(c) > 1})
+            if repetidas:
+                raise ValueError(f"expand_objects.{nome}: chave repetida: {', '.join(repetidas)}")
+            colidem = sorted(set(chaves) & set(nomes))
+            if colidem:
+                raise ValueError(
+                    f"expand_objects.{nome}: chave com o nome de um parâmetro de expand: "
+                    f"{', '.join(colidem)}"
+                )
+            faltam = [c for c in chaves if c not in no_path]
+            if faltam:
+                raise ValueError(
+                    f"expand_objects.{nome}: chave que não aparece em path: {', '.join(faltam)}"
+                )
+            if nome in citados:
+                raise ValueError(
+                    f"expand_objects.{nome}: o parâmetro é lista de objetos e não vai para o "
+                    "caminho; cite as chaves dele"
+                )
+            if nome in self.expand_paths:
+                raise ValueError(
+                    f"expand_paths.{nome}: parâmetro de objetos não tem caminho próprio"
+                )
+
     @model_validator(mode="after")
     def _referencias(self) -> SearchSpec:
         no_caminho = set(self.params_do_caminho())
         sem_uso = sorted(set(self.maps) - no_caminho)
         if sem_uso:
             raise ValueError(f"maps de parâmetros fora de path: {', '.join(sem_uso)}")
-        if self.expand is not None and self.expand not in {
-            m for seg in self.path for m in MARCADOR.findall(seg)
-        }:
-            raise ValueError(f"expand {self.expand!r} não aparece em path")
-        fora = sorted(set(self.expand_paths) - ({self.expand} if self.expand else set()))
+        nomes = self.nomes_expand()
+        if isinstance(self.expand, list) and not nomes:
+            raise ValueError("expand com lista vazia: omita expand")
+        repetidos = sorted({n for n in nomes if nomes.count(n) > 1})
+        if repetidos:
+            raise ValueError(f"expand com parâmetro repetido: {', '.join(repetidos)}")
+        no_path = {m for seg in self.path for m in MARCADOR.findall(seg)}
+        self._valida_objetos(nomes, no_path)
+        for nome in nomes:
+            if nome not in no_path and nome not in self.expand_objects:
+                raise ValueError(f"expand {nome!r} não aparece em path")
+        fora = sorted(set(self.expand_paths) - set(nomes))
         if fora:
             raise ValueError(
                 f"expand_paths de parâmetros que não são o de expand: {', '.join(fora)}"
             )
+        if len(self.expand_paths) > 1:
+            raise ValueError(
+                "expand_paths: no máximo um dos parâmetros de expand pode ter caminho próprio "
+                f"(D120), recebeu {', '.join(sorted(self.expand_paths))}"
+            )
+        com_caminho = self.param_com_caminho()
         for valor, proprio in self.caminhos_alternativos().items():
             if not proprio:
                 raise ValueError(
-                    f"expand_paths.{self.expand}.{valor}: lista de segmentos vazia "
+                    f"expand_paths.{com_caminho}.{valor}: lista de segmentos vazia "
                     "(a busca iria só para a base_url)"
                 )
             for seg in proprio:
                 for m in MARCADOR.findall(seg):
-                    if m == self.expand and m in self.maps and valor not in self.maps[m]:
+                    if m == com_caminho and m in self.maps and valor not in self.maps[m]:
                         raise ValueError(
                             f"expand_paths.{m}.{valor}: o caminho cita {{{m}}}, mas "
                             f"{valor!r} não está em maps.{m}"

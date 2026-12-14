@@ -9,8 +9,13 @@ trocado por um que falha se for criado; o relógio é falso (nenhuma espera real
 cada corpo servido é completado com um comentário HTML até ``min_bytes`` (a spec não muda).
 
 ``pageIndex`` (D91): as fixtures do primeiro lote são todas da página 1; servidas como página
-``n`` de uma busca, o ``pageIndex`` do corpo vira ``n`` (``servida``). As do lote de 2026-12-10
+``n`` de uma busca, o ``pageIndex`` do corpo vira ``n`` (``servida``). As dos lotes ao vivo
 (com ``pagina_pedida`` no meta) são servidas como estão.
+
+``canonicalUrl`` (D90): as fixtures do lote de 2026-12-10 são de buscas por UF, que a D121
+substituiu pela busca por cidade. Quando uma delas faz o papel de uma página da busca de uma
+cidade, o ``canonicalUrl`` do corpo vira o caminho pedido (``canonico_do_pedido``); o assunto
+do teste é outro (D87, D91, D92), e a conferência do canônico tem testes próprios.
 """
 
 from __future__ import annotations
@@ -34,6 +39,18 @@ FIXTURES = VERTICAL / "tests" / "fixtures" / "olx"
 MIN_BYTES = load_spec(SPEC).fetch.guards.min_bytes
 _PAGE_INDEX = re.compile(rb'pageIndex\\":\d+')
 OLX = "https://www.olx.com.br/imoveis"
+
+
+def cidades_de(*casos: str) -> list[dict[str, str]]:
+    """``cidades`` (D120 item 1) com todos os pares (UF, cidade) do golden das fixtures: o
+    filtro não descarta nenhum item por cidade (só com ``--url``, que não monta buscas)."""
+    pares: dict[tuple[str, str], None] = {}
+    for caso in casos:
+        golden = FIXTURES / caso / "expected_imoveis.jsonl"
+        for linha in golden.read_text(encoding="utf-8").splitlines():
+            item = json.loads(linha)
+            pares[(item["uf"], item["cidade"])] = None
+    return [{"uf": uf, "nome": nome} for uf, nome in pares]
 
 
 class RelogioFalso:
@@ -65,11 +82,17 @@ def acolchoa(caso: str) -> bytes:
     return corpo + b"<!-- enchimento de teste: min_bytes da spec (D76) " + enchimento + b" -->"
 
 
-def servida(caso: str, url: str) -> bytes:
-    """Corpo acolchoado; nas fixtures do primeiro lote, ``pageIndex`` = valor de ``o`` (D91)."""
+def servida(caso: str, url: str, canonico_do_pedido: bool = False) -> bytes:
+    """Corpo acolchoado; nas fixtures do primeiro lote, ``pageIndex`` = valor de ``o`` (D91).
+    Com ``canonico_do_pedido``, o ``canonicalUrl`` das fixtures ao vivo vira o caminho pedido."""
     corpo = acolchoa(caso)
     meta = json.loads((FIXTURES / caso / "page.meta.json").read_text(encoding="utf-8"))
     if "pagina_pedida" in meta:
+        if canonico_do_pedido:
+            antigo = f"https://www.fixture.invalid{meta['caminho_canonico']}"
+            novo = f"https://www.fixture.invalid{urlsplit(url).path}"
+            assert antigo.encode() in corpo, caso
+            corpo = corpo.replace(antigo.encode(), novo.encode())
         return corpo
     pedido = parse_qs(urlsplit(url).query).get("o", ["1"])[0]
     corpo, n = _PAGE_INDEX.subn(b'pageIndex\\":' + pedido.encode(), corpo)
@@ -78,9 +101,12 @@ def servida(caso: str, url: str) -> bytes:
 
 
 def scrape(
-    params: dict[str, Any], paginas: dict[str, str], *args: str
+    params: dict[str, Any],
+    paginas: dict[str, str],
+    *args: str,
+    canonico_do_pedido: bool = False,
 ) -> tuple[int, list[dict[str, Any]], dict[str, Any], FakeFetcher]:
-    fetcher = FakeFetcher({u: servida(c, u) for u, c in paginas.items()})
+    fetcher = FakeFetcher({u: servida(c, u, canonico_do_pedido) for u, c in paginas.items()})
     out, err = io.BytesIO(), io.StringIO()
     codigo = main(
         ["scrape", "--spec", str(SPEC), "--params", json.dumps(params), *args],
@@ -99,16 +125,16 @@ def scrape(
 
 
 def test_params_montam_a_busca_paginam_e_filtram() -> None:
-    url = f"{OLX}/aluguel/apartamentos/estado-sp?ps=1500&pe=4000"
+    """D121: uma busca por tipo e cidade, com a cidade na URL; 2 páginas por busca."""
+    url = f"{OLX}/aluguel/apartamentos/estado-sp/sao-paulo?ps=1500&pe=4000"
     paginas = {
         url: "aluguel_pagina_completa",
         f"{url}&o=2": "preco_anterior",
         f"{url}&o=3": "condominio_zero",
-        f"{url}&o=4": "destaque",
     }
     params = {
         "finalidade": "aluguel",
-        "uf": "SP",
+        "cidades": [{"uf": "sp", "nome": "sao paulo"}],
         "tipos": ["apartamento"],
         "preco_min_cent": 150000,
         "preco_max_cent": 400000,
@@ -116,10 +142,11 @@ def test_params_montam_a_busca_paginam_e_filtram() -> None:
     }
     codigo, itens, stats, fetcher = scrape(params, paginas)
     assert codigo == 0
-    assert fetcher.calls == [url, f"{url}&o=2", f"{url}&o=3"]
+    assert fetcher.calls == [url, f"{url}&o=2"]
     assert (stats["outcome"], stats["stop_reason"]) == ("ok", "max_pages")
     assert [b["url"] for b in stats["buscas"]] == [url]
     assert itens
+    assert {(i["uf"], i["cidade"]) for i in itens} == {("SP", "São Paulo")}
     assert all(i["finalidade"] == "aluguel" for i in itens)
     assert all(i["atributos"]["quartos"] >= 2 for i in itens)
     ids = [i["codigo_na_fonte"] for i in itens]
@@ -128,16 +155,25 @@ def test_params_montam_a_busca_paginam_e_filtram() -> None:
 
 
 def test_max_pages_e_duas_buscas_por_tipo() -> None:
-    apto, casa = f"{OLX}/venda/apartamentos/estado-sp", f"{OLX}/venda/casas/estado-sp"
+    apto = f"{OLX}/venda/apartamentos/estado-sp/santos"
+    casa = f"{OLX}/venda/casas/estado-sp/santos"
     paginas = {
         apto: "venda_pagina_completa",
         f"{apto}?o=2": "venda_valor_alto",
+        f"{apto}?o=3": "preco_anterior",
         casa: "venda_valor_alto",
     }
-    params = {"finalidade": "venda", "uf": "sp", "tipos": ["apartamento", "casa"]}
+    params = {
+        "finalidade": "venda",
+        "cidades": [{"uf": "SP", "nome": "Santos"}],
+        "tipos": ["apartamento", "casa"],
+    }
     codigo, itens, stats, fetcher = scrape(params, paginas, "--max-pages", "2")
     assert codigo == 0
     assert fetcher.calls == [apto, f"{apto}?o=2", casa]
+    # sem --max-pages, o teto é o da spec: 2 (D121 item 4)
+    _, _, _, padrao = scrape(params, paginas)
+    assert padrao.calls == fetcher.calls
     assert [b["stop_reason"] for b in stats["buscas"]] == ["max_pages", "completed"]
     assert len(itens) == len({i["codigo_na_fonte"] for i in itens})
     assert stats["duplicados"] > 0
@@ -147,12 +183,15 @@ def test_max_pages_e_duas_buscas_por_tipo() -> None:
 
 
 def test_lancamentos_injetados_nao_saem_na_busca() -> None:
-    """D87: a página real com os 7 lançamentos injetados devolve só os 43 aluguéis."""
+    """D87: a página real com os 7 lançamentos injetados devolve só os 43 aluguéis. A página é
+    de uma busca por UF (2026-12-10): roda por ``--url``, com os parâmetros só nos filtros."""
     url = f"{OLX}/aluguel/apartamentos/estado-sp"
-    params = {"finalidade": "aluguel", "uf": "SP", "tipos": ["apartamento"]}
-    codigo, itens, stats, _ = scrape(
-        params, {url: "lancamento_injetado_aluguel"}, "--max-pages", "1"
-    )
+    params = {
+        "finalidade": "aluguel",
+        "cidades": cidades_de("lancamento_injetado_aluguel"),
+        "tipos": ["apartamento"],
+    }
+    codigo, itens, stats, _ = scrape(params, {url: "lancamento_injetado_aluguel"}, "--url", url)
     assert codigo == 0
     assert stats["outcome"] == "ok"
     assert stats["descartados_por_motivo"]["exclude:lancamento_injetado"] == 7
@@ -174,14 +213,15 @@ def test_fallback_silencioso_por_url_nao_vira_resultado() -> None:
 
 def test_teto_de_pagina_encerra_a_busca() -> None:
     """D91: a página 2 servida com ``pageIndex`` 100 encerra a busca sem ser aproveitada."""
-    url = f"{OLX}/aluguel/estado-sp"
+    url = f"{OLX}/aluguel/estado-sp/sao-paulo"
     paginas = {url: "aluguel_pagina_completa", f"{url}?o=2": "teto_de_pagina"}
-    codigo, itens, stats, fetcher = scrape({"finalidade": "aluguel", "uf": "SP"}, paginas)
+    params = {"finalidade": "aluguel", "cidades": [{"uf": "SP", "nome": "São Paulo"}]}
+    codigo, itens, stats, fetcher = scrape(params, paginas, canonico_do_pedido=True)
     assert codigo == 0
     assert fetcher.calls == [url, f"{url}?o=2"]
     assert stats["avisos"] == {"pagina_diferente_da_pedida": 1}
     assert (stats["outcome"], stats["stop_reason"]) == ("ok", "completed")
-    assert len(itens) == 50
+    assert len(itens) == 14  # os de São Paulo na página 1
 
 
 def test_terreno_por_url_sai_como_venda() -> None:
@@ -195,19 +235,25 @@ def test_terreno_por_url_sai_como_venda() -> None:
 
 
 def test_terreno_por_params_monta_o_caminho_proprio() -> None:
-    """D92 + D94: ``--params`` com terreno pede /imoveis/terrenos/estado-sp (sem o segmento da
-    finalidade) e os itens saem como venda; com apartamento junto, uma busca por tipo (D80)."""
-    terrenos = f"{OLX}/terrenos/estado-sp"
-    params = {"finalidade": "venda", "uf": "SP", "tipos": ["terreno"]}
+    """D92 + D94: ``--params`` com terreno pede /imoveis/terrenos/estado-sp/santos (sem o
+    segmento da finalidade) e os itens saem como venda; com apartamento junto, uma busca por
+    tipo (D80)."""
+    terrenos = f"{OLX}/terrenos/estado-sp/santos"
+    params: dict[str, Any] = {
+        "finalidade": "venda",
+        "cidades": [{"uf": "SP", "nome": "Santos"}],
+        "tipos": ["terreno"],
+    }
+    paginas = {terrenos: "terrenos_pagina_completa"}
     codigo, itens, stats, fetcher = scrape(
-        params, {terrenos: "terrenos_pagina_completa"}, "--max-pages", "1"
+        params, paginas, "--max-pages", "1", canonico_do_pedido=True
     )
     assert fetcher.calls == [terrenos]
-    assert (codigo, stats["outcome"], len(itens)) == (0, "ok", 43)
+    assert (codigo, stats["outcome"], len(itens)) == (0, "ok", 16)  # os 16 de Santos
     assert {(i["finalidade"], i["atributos"]["tipo_imovel"]) for i in itens} == {
         ("venda", "terreno")
     }
 
     params["tipos"] = ["apartamento", "terreno"]
-    _, _, _, fetcher = scrape(params, {terrenos: "terrenos_pagina_completa"}, "--max-pages", "1")
-    assert fetcher.calls == [f"{OLX}/venda/apartamentos/estado-sp", terrenos]
+    _, _, _, fetcher = scrape(params, paginas, "--max-pages", "1", canonico_do_pedido=True)
+    assert fetcher.calls == [f"{OLX}/venda/apartamentos/estado-sp/santos", terrenos]

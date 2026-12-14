@@ -91,11 +91,13 @@ def listar_presencas(
     """Lista do monitoramento com o estado corrente de cada anúncio e as marcas dele.
 
     Ordem: ``ultima_vez`` decrescente; ``limite`` e ``deslocamento`` paginam (D112 item 6).
+    ``tipo_imovel`` sai como o slug da tabela ``tipo_imovel`` (D52), não como o id.
     """
     consulta = """
         SELECT a.id AS anuncio_id, f.slug AS fonte_slug, a.codigo_na_fonte, a.link, a.titulo,
                o.finalidade, o.preco_venda_cent, o.preco_aluguel_cent, o.condominio_cent,
-               o.iptu_cent, o.total_mensal_cent, o.total_completo, o.cidade, o.bairro,
+               o.iptu_cent, o.total_mensal_cent, o.total_completo, o.uf, o.cidade, o.bairro,
+               t.slug AS tipo_imovel, o.area_m2, o.quartos, o.banheiros, o.vagas,
                p.primeira_vez, p.ultima_vez,
                COALESCE(m.favorito, 0) AS favorito, COALESCE(m.excluido, 0) AS excluido,
                m.motivo_exclusao
@@ -103,6 +105,7 @@ def listar_presencas(
           JOIN anuncio a ON a.id = p.anuncio_id
           JOIN fonte f ON f.id = a.fonte_id
           JOIN oferta o ON o.anuncio_id = a.id AND o.substituida_em IS NULL
+          LEFT JOIN tipo_imovel t ON t.id = o.tipo_imovel_id
           LEFT JOIN marca_anuncio m
                  ON m.monitoramento_id = p.monitoramento_id AND m.anuncio_id = p.anuncio_id
          WHERE p.monitoramento_id = ?

@@ -1,0 +1,178 @@
+{
+  "$defs": {
+    "Cidade": {
+      "additionalProperties": false,
+      "description": "Um município da busca com a sua UF (D120 item 1). Chaves desconhecidas são erro.",
+      "properties": {
+        "uf": {
+          "title": "UF",
+          "type": "string"
+        },
+        "nome": {
+          "minLength": 1,
+          "title": "Município",
+          "type": "string"
+        }
+      },
+      "required": [
+        "uf",
+        "nome"
+      ],
+      "title": "Cidade",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "Objeto de parâmetros de uma busca de imóveis (D77). Chaves desconhecidas são erro.",
+  "properties": {
+    "finalidade": {
+      "enum": [
+        "venda",
+        "aluguel"
+      ],
+      "title": "Finalidade",
+      "type": "string",
+      "x-ui": {
+        "opcoes": [
+          {
+            "rotulo": "Compra",
+            "valor": "venda"
+          },
+          {
+            "rotulo": "Aluguel",
+            "valor": "aluguel"
+          }
+        ]
+      }
+    },
+    "tipos": {
+      "items": {
+        "enum": [
+          "apartamento",
+          "casa",
+          "terreno",
+          "comercial",
+          "outro"
+        ],
+        "type": "string"
+      },
+      "title": "Tipos de imóvel",
+      "type": "array",
+      "x-ui": {
+        "opcoes": [
+          {
+            "rotulo": "Apartamento",
+            "valor": "apartamento"
+          },
+          {
+            "rotulo": "Casa",
+            "valor": "casa"
+          },
+          {
+            "rotulo": "Terreno",
+            "so_com": {
+              "finalidade": "venda"
+            },
+            "valor": "terreno"
+          }
+        ]
+      }
+    },
+    "cidades": {
+      "items": {
+        "$ref": "#/$defs/Cidade"
+      },
+      "minItems": 1,
+      "title": "Cidades",
+      "type": "array",
+      "x-ui": {
+        "widget": "municipio"
+      }
+    },
+    "bairros": {
+      "items": {
+        "minLength": 1,
+        "type": "string"
+      },
+      "title": "Bairros",
+      "type": "array"
+    },
+    "preco_min_cent": {
+      "anyOf": [
+        {
+          "minimum": 0,
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Preço mínimo",
+      "x-ui": {
+        "unidade": "centavos"
+      }
+    },
+    "preco_max_cent": {
+      "anyOf": [
+        {
+          "minimum": 0,
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Preço máximo",
+      "x-ui": {
+        "unidade": "centavos"
+      }
+    },
+    "quartos_min": {
+      "anyOf": [
+        {
+          "minimum": 0,
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Quartos (mínimo)"
+    },
+    "area_min_m2": {
+      "anyOf": [
+        {
+          "minimum": 0,
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Área mínima (m²)"
+    },
+    "vagas_min": {
+      "anyOf": [
+        {
+          "minimum": 0,
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Vagas (mínimo)"
+    }
+  },
+  "required": [
+    "finalidade",
+    "cidades"
+  ],
+  "title": "Parâmetros da busca de imóveis",
+  "type": "object"
+}

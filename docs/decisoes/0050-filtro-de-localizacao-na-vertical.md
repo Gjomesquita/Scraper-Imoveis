@@ -14,3 +14,5 @@ Na S3 a comparação é feita no pós-processador da vertical de imóveis, com n
 ## Consequências
 
 Se outra vertical precisar da mesma comparação, a função sobe para o `geo_br` do engine.
+
+> **Nota (2026-12-13, D121):** com a cidade na URL, o filtro depois da extração vira garantia (descarta os anúncios de cidades próximas que a OLX mistura).

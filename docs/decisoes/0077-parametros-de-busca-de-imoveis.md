@@ -14,3 +14,5 @@ Os parâmetros são **um objeto JSON** (vale a migração), validado por um mode
 ## Consequências
 
 Na interface o rótulo de `venda` pode ser "Compra". O mesmo objeto vai para `monitoramento.parametros_json` na S6.
+
+> **Nota (2026-12-12, D120):** `uf` saiu dos parâmetros; `cidades` é lista obrigatória de `{uf, nome}`.
