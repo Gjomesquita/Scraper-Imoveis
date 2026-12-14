@@ -1782,6 +1782,7 @@ dependencies = [
     { name = "py-vapid" },
     { name = "pydantic" },
     { name = "pywebpush" },
+    { name = "pyyaml" },
     { name = "scraper-engine" },
     { name = "uvicorn" },
 ]
@@ -1793,6 +1794,7 @@ requires-dist = [
     { name = "py-vapid", specifier = ">=1.9" },
     { name = "pydantic", specifier = ">=2.14,<3" },
     { name = "pywebpush", specifier = ">=2.5" },
+    { name = "pyyaml", specifier = ">=6" },
     { name = "scraper-engine", editable = "engine" },
     { name = "uvicorn", specifier = ">=0.55" },
 ]

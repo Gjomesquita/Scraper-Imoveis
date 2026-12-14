@@ -16,6 +16,9 @@
 - **Trava por monitoramento** (D107 item 3): uma execução manual enquanto o mesmo monitoramento
   roda é recusada (``MonitoramentoEmExecucaoError``); um disparo agendado nessa hora é ignorado.
 - ``encerrar_verificacoes_orfas`` roda só na subida (D107 item 6).
+- **Notificação** (D124 item 2): depois de cada execução que gravou a verificação (agendada ou
+  manual), o ``Notificador`` manda uma notificação das novidades do monitoramento; erro dele
+  nunca derruba a execução. A busca avulsa não notifica.
 
 Todos os jobs são corrotinas no mesmo laço: a conexão SQLite e o ``HealthStore`` são usados só
 por ele (D107 item 1). Os testes injetam o escalonador, o relógio e a função de execução
@@ -44,6 +47,7 @@ from scraper_platform.executor import (
     executar_busca_avulsa_async,
     executar_monitoramento_async,
 )
+from scraper_platform.notificacoes import Notificador
 from scraper_platform.store import (
     Monitoramento,
     ResultadoFonte,
@@ -169,7 +173,8 @@ class Agendador:
     ``executar`` é ``executar_monitoramento_async`` (os testes passam um falso);
     ``opcoes_execucao`` vai junto em cada chamada (``fetcher``, ``relogio``, ``rng``...).
     ``store`` é o ``HealthStore`` compartilhado por todas as execuções do laço (D107); sem ele,
-    um ``SqliteHealthStore`` sobre ``conn``.
+    um ``SqliteHealthStore`` sobre ``conn``. ``notificador`` (D124) é chamado depois de cada
+    execução que gravou a verificação; sem ele, nada é notificado.
     """
 
     def __init__(
@@ -182,8 +187,10 @@ class Agendador:
         executar: Executar = executar_monitoramento_async,
         buscar: Buscar = executar_busca_avulsa_async,
         opcoes_execucao: Mapping[str, Any] | None = None,
+        notificador: Notificador | None = None,
     ) -> None:
         self.conn = conn
+        self.notificador = notificador
         self.escalonador = escalonador
         self.store: HealthStore = store if store is not None else SqliteHealthStore(conn)
         self.agora = agora
@@ -383,7 +390,7 @@ class Agendador:
         if not ja_marcado:
             self._em_execucao.add(monitoramento_id)
         try:
-            return await self._executar(
+            resumo = await self._executar(
                 self.conn,
                 monitoramento_id,
                 origem=origem,
@@ -393,6 +400,10 @@ class Agendador:
             )
         finally:
             self._em_execucao.discard(monitoramento_id)
+        if self.notificador is not None:
+            # D124 item 2: uma notificação por execução; `apos_execucao` não levanta.
+            await self.notificador.apos_execucao(monitoramento_id)
+        return resumo
 
     # ------------------------------------------------------------ retenção
 
@@ -440,8 +451,14 @@ async def rodar_agendador(config: Config, *, parar: asyncio.Event | None = None)
     conn = abrir(config.db_path)
     try:
         confere_banco_migrado(conn)
+        notificador = Notificador.da_config(conn, config)
         escalonador = criar_escalonador()
-        agendador = Agendador(conn, escalonador, store=SqliteHealthStore(conn))
+        agendador = Agendador(
+            conn,
+            escalonador,
+            store=SqliteHealthStore(conn, ao_abrir_disjuntor=notificador.fonte_bloqueada),
+            notificador=notificador,
+        )
         r = agendador.iniciar()
         log.info("agendador no ar: %d monitoramento(s) agendado(s)", len(r.criados))
         escalonador.start()
@@ -449,5 +466,6 @@ async def rodar_agendador(config: Config, *, parar: asyncio.Event | None = None)
             await (parar or asyncio.Event()).wait()
         finally:
             escalonador.shutdown(wait=False)
+            await notificador.aguardar()
     finally:
         conn.close()

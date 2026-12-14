@@ -44,11 +44,19 @@ As variáveis `IMOVEIS_*` vêm do ambiente do processo; o arquivo `.env` não é
 
 ```sh
 uv run scraper-platform gerar-token      # imprime um token; ponha em IMOVEIS_API_TOKEN
+uv run scraper-platform gerar-vapid      # imprime a linha IMOVEIS_VAPID_PRIVATE_KEY=... (push, D124)
 uv run scraper-platform migrar           # cria ou atualiza o banco (IMOVEIS_DB_PATH ou --db)
 uv run scraper-platform sincronizar      # carrega as verticais instaladas no catálogo
 uv run scraper-platform servir           # API em IMOVEIS_HOST:IMOVEIS_PORT, com o agendador se IMOVEIS_SCHEDULER_ENABLED=true
 uv run scraper-platform agendador        # só o agendador, sem API
 ```
+
+Notificações push (D124): com `IMOVEIS_VAPID_PRIVATE_KEY` e `IMOVEIS_VAPID_SUBJECT`
+(`mailto:` ou `https://`), cada execução de monitoramento com `notificar` ligado manda uma
+notificação com as novidades e quedas de preço, e a abertura do disjuntor de uma fonte manda um
+aviso. Sem a chave, o push fica desligado e o resto funciona; chave inválida ou sem assunto faz
+`servir` e `agendador` recusarem a subida. O celular só recebe push com o app em HTTPS; no
+computador, `localhost` serve.
 
 Um só processo com o agendador ligado por banco (D107, D111): ou `servir` com `IMOVEIS_SCHEDULER_ENABLED=true`, ou `agendador`, nunca os dois.
 

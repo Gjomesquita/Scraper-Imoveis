@@ -324,6 +324,71 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/push/chave": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Chave Push
+         * @description Chave VAPID pública, derivada da privada; 503 sem chave configurada.
+         */
+        get: operations["chave_push_push_chave_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/push/assinaturas": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Inscrever
+         * @description Inscreve o dispositivo; o mesmo ``endpoint`` atualiza as chaves e reativa. Funciona
+         *     também sem chave VAPID (a inscrição fica guardada).
+         */
+        post: operations["inscrever_push_assinaturas_post"];
+        /**
+         * Desinscrever
+         * @description Desativa a inscrição; ``endpoint`` desconhecido também responde 204.
+         */
+        delete: operations["desinscrever_push_assinaturas_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/push/teste": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Testar Push
+         * @description Envia uma notificação de teste a todas as inscrições ativas; 503 sem chave.
+         */
+        post: operations["testar_push_push_teste_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -360,6 +425,23 @@ export interface components {
             itens: {
                 [key: string]: unknown;
             }[];
+        };
+        /** ChavePush */
+        ChavePush: {
+            /** Chave Publica */
+            chave_publica: string;
+        };
+        /** ChavesInscricao */
+        ChavesInscricao: {
+            /** P256Dh */
+            p256dh: string;
+            /** Auth */
+            auth: string;
+        };
+        /** DesinscricaoEntrada */
+        DesinscricaoEntrada: {
+            /** Endpoint */
+            endpoint: string;
         };
         /**
          * EventoSaida
@@ -472,6 +554,18 @@ export interface components {
              * @enum {string}
              */
             mudanca: "inicial" | "preco" | "custos" | "outro";
+        };
+        /**
+         * InscricaoEntrada
+         * @description ``PushSubscription.toJSON()`` mais o ``user_agent`` (contrato da D124). Chaves a mais
+         *     (como o ``expirationTime`` do navegador) são ignoradas.
+         */
+        InscricaoEntrada: {
+            /** Endpoint */
+            endpoint: string;
+            keys: components["schemas"]["ChavesInscricao"];
+            /** User Agent */
+            user_agent?: string | null;
         };
         /**
          * MonitoramentoAlteracao
@@ -669,6 +763,13 @@ export interface components {
             ultima_vez: string;
             /** Ausencias */
             ausencias: number;
+        };
+        /** TestePush */
+        TestePush: {
+            /** Enviadas */
+            enviadas: number;
+            /** Falhas */
+            falhas: number;
         };
         /** ValidationError */
         ValidationError: {
@@ -1304,6 +1405,110 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    chave_push_push_chave_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChavePush"];
+                };
+            };
+        };
+    };
+    inscrever_push_assinaturas_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InscricaoEntrada"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    desinscrever_push_assinaturas_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DesinscricaoEntrada"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    testar_push_push_teste_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TestePush"];
                 };
             };
         };
