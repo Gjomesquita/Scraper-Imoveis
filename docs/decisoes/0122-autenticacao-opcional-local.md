@@ -41,3 +41,5 @@ O que ele protege hoje é a API contra pedidos vindos de outros sites abertos no
 - **Pendente para a S11:** dentro do contêiner, a API escuta em `0.0.0.0` e a porta é publicada só para `127.0.0.1` da máquina. A regra do item 2 recusaria esse caso. A S11 precisa decidir como tratar o Docker: liberar o modo quando a porta só é publicada para esta máquina, ou servir o front pela própria API.
 - Quem ligar o acesso remoto depois (Tailscale, por exemplo) volta ao modo `token`. O item 2 garante isso.
 - Complementa D11, D29, D112, D115 e D117.
+
+> **Nota (2026-12-14, D125):** no Docker o token é obrigatório; a pendência da S11 foi resolvida pela D125 item 5.

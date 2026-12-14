@@ -38,7 +38,6 @@ As quatro que o plano de bootstrap exige antes do código, todas já decididas:
 - Rodada autorizada de requisições à OLX (terrenos, comércio, cidade, latência).
 - Repetir a verificação de conectividade no servidor final (D10).
 - Banco: tirar as colunas `monitoramento.referencia_cidade` e `referencia_uf`, sem uso desde a D119 (migração nova; a `0001_inicial.sql` não se edita, D103).
-- S11: como o modo `IMOVEIS_AUTH=desligada` fica no Docker, onde a API escuta em `0.0.0.0` (D122, Consequências).
 
 ## Decisões a partir da D42
 
@@ -126,3 +125,4 @@ As quatro que o plano de bootstrap exige antes do código, todas já decididas:
 | D122 | [Autenticação opcional na API local](0122-autenticacao-opcional-local.md) | Decidido |
 | D123 | [Filtros de cidade e tipo na lista de ofertas](0123-filtros-de-cidade-e-tipo-nas-ofertas.md) | Decidido |
 | D124 | [Notificações push (S10)](0124-notificacoes-push.md) | Decidido |
+| D125 | [Empacotamento com Docker (S11)](0125-empacotamento-docker.md) | Decidido |
