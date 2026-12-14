@@ -43,6 +43,10 @@ export const obterSchema = (c: ClienteApi, slug: string) =>
 export const listarMonitoramentos = (c: ClienteApi) =>
   lerTodas<Monitoramento>(c, '/monitoramentos');
 
+/** Usado pelo link `/?monitoramento={id}` das notificações (D124, contrato). */
+export const obterMonitoramento = (c: ClienteApi, id: number) =>
+  c.pedir<Monitoramento>('GET', `/monitoramentos/${id}`);
+
 export const criarMonitoramento = (c: ClienteApi, novo: NovoMonitoramento) =>
   c.pedir<Monitoramento>('POST', '/monitoramentos', { corpo: novo });
 
