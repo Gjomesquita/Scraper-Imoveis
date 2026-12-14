@@ -1,5 +1,7 @@
 # Registro de decisões — Motor de scraping agnóstico + busca de imóveis
 
+> **Continuação:** decisões a partir da D42 ficam em `docs/decisoes/` (um arquivo por decisão, índice no `README.md` daquela pasta).
+
 Arquivo vivo: cada decisão entra com data e status. Última atualização: 2026-12-04.
 
 > **Registro vivo no repositório (desde a fatia S0, 2026-12-07).** Esta pasta (`docs/plano/`) é a continuação da pasta de planejamento original e passa a ser mantida aqui. As menções a "Claude Docs" e a "fixtures nesta pasta" valem para o planejamento original: o HTML bruto das fixtures e as saídas das PoCs **não são versionados** (D41, `.gitignore`). Os scripts das PoCs e o DDL tipado (`ddl-v2/`) são referência para as fatias S2 e S6, não código do produto.

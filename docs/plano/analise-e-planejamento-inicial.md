@@ -3,6 +3,8 @@
 > Cópia em Markdown do doc do Claude Docs, salva em 2026-12-04 (revisão 8).
 > **As seções acima registram o estado anterior às decisões D7 a D20**; a seção final "Atualização de 2026-12-04" resume D7 a D31 e os estudos S1 a S4. A referência atual é `00-decisoes.md`.
 
+> **Nota (2026-12-07):** os códigos de saída do item 7 foram superados pela D53 (1 parcial, 2 falha) e os argumentos do CLI pela D54. Ver `docs/decisoes/`.
+
 ## Contexto e decisões
 
 O Busca-rodas (busca de veículos) serviu de base para uma análise; daí saiu a decisão de construir, em um repositório novo, um motor de scraping agnóstico de domínio e, sobre ele, o produto de busca de imóveis.
