@@ -122,4 +122,5 @@ As quatro que o plano de bootstrap exige antes do código, todas já decididas:
 | D117 | [Ajustes e lacunas do front (S9)](0117-ajustes-do-front.md) | Decidido |
 | D119 | [Várias cidades, sem cidade de referência, terreno visível](0119-cidades-sem-referencia-e-terreno.md) | Decidido |
 | D120 | [A busca é por cidades, de qualquer UF](0120-busca-por-cidades.md) | Decidido |
+| D121 | [A busca na OLX é por cidade, na URL](0121-busca-por-cidade-na-url.md) | Decidido |
 | D122 | [Autenticação opcional na API local](0122-autenticacao-opcional-local.md) | Decidido |

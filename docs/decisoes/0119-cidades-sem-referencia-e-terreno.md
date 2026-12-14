@@ -27,3 +27,5 @@ A OLX não filtra por cidade na URL usada hoje: cada busca cobre o estado inteir
 - Monitoramentos já gravados com `cidade` deixam de validar; não há dados reais ainda (só bancos de teste).
 
 > **Nota (2026-12-12, D120):** os itens 2 e 3 foram substituídos pela D120 (cidades de qualquer UF, cada uma com a sua UF).
+
+> **Nota (2026-12-13, D121):** o item 5 foi encerrado: a URL por cidade foi verificada em 2026-12-12 e a busca passa a ser por cidade.

@@ -2,6 +2,8 @@
 
 > **Notas (2026-12-07):** a D16 ("desenho a detalhar") foi fechada pela D35; a pendência de saúde da fonte citada na D36 foi resolvida pela D37.
 
+> **Nota (2026-12-13, D121):** a D20 (filtro de cidade depois da extração, provisória) foi encerrada: a busca na OLX passa a ser por cidade na URL, com o filtro como garantia; `max_pages` da OLX passa a 2.
+
 > **Nota (2026-12-12, D120):** na spec da OLX, os valores iniciais da D35 mudam: `min_delay_s` 12, `max_requests_per_run` 18, `max_run_s` 420.
 
 > **Nota (2026-12-12):** "celular pode fazer busca avulsa localmente" (entendimentos) foi superado pela D9: a busca avulsa roda no servidor (D111 item 4).

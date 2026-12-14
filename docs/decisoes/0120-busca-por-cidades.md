@@ -28,3 +28,5 @@ A OLX só filtra por estado na URL usada hoje (D20, D50; a URL por cidade segue 
 - Uma execução fica mais lenta (até cerca de 5 min com 18 requisições) e o limite de 90 por hora por fonte é atingido com menos execuções.
 - Monitoramentos gravados no formato anterior deixam de validar; só existem em bancos de teste.
 - Quando a URL por cidade for verificada, a busca passa a ser por cidade; o formato de `cidades` já traz a UF de cada uma.
+
+> **Nota (2026-12-13, D121):** o item 3 (uma busca por UF) foi substituído pela busca por cidade na URL; nos itens 4 e 5, a conta usa 2 páginas por busca.
