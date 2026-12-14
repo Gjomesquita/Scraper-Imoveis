@@ -1,0 +1,19 @@
+{
+  "versao_redutor": "1.0.0",
+  "caso": "aluguel_pagina_completa",
+  "descricao": "Página 1 de aluguel (SP e região): 50 itens e 7 slots de publicidade.",
+  "sintetico": false,
+  "data_captura": "2026-12-03",
+  "entrada": "A_path_chrome.html",
+  "entrada_sha256": "c335d2c90d2529200559086233cfcac9e9c18c1acdd0f14eca53fd932890a830",
+  "categoria_id": "1002",
+  "pagina": 1,
+  "parametros_busca": {
+    "caminho": "/imoveis/aluguel/estado-sp/sao-paulo-e-regiao",
+    "consulta": {}
+  },
+  "total_de_anuncios": 358130,
+  "tamanho_pagina": 50,
+  "itens": 50,
+  "slots": 7
+}

@@ -1,0 +1,27 @@
+{
+  "versao_redutor": "1.0.0",
+  "caso": "finalidade_por_categoria",
+  "descricao": "Títulos que citam venda e aluguel: a finalidade vem só de listingCategoryId.",
+  "sintetico": false,
+  "data_captura": "2026-12-03",
+  "entrada": null,
+  "entrada_sha256": null,
+  "categoria_id": null,
+  "pagina": 1,
+  "parametros_busca": null,
+  "total_de_anuncios": 6,
+  "tamanho_pagina": 50,
+  "itens": 6,
+  "slots": 0,
+  "origem": "itens reais escolhidos de propósito entre as páginas capturadas do lote",
+  "total_de_anuncios_ajustado": true,
+  "ids_do_caso": [
+    9000000167,
+    9000000173,
+    9000000184,
+    9000000002,
+    9000000018,
+    9000000024
+  ],
+  "ids_de_contraste": []
+}

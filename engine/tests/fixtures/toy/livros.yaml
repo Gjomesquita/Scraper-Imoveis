@@ -1,0 +1,40 @@
+# Spec da vertical de brinquedo (livros): prova que o engine não conhece nenhum domínio.
+source: livraria-exemplo
+name: Livraria Exemplo
+base_url: https://livraria.example/livros
+vertical: livros
+robots_policy: strict
+last_verified: 2026-12-05
+x-platform:                      # extensão ignorada pelo engine
+  titulo_notificacao: "Novo livro"
+
+extract:
+  type: rsc_json
+  items_key: books
+  require: [bookId]
+  total_key: totalBooks
+  page_size_key: perPage
+
+fields:
+  id:        { path: bookId, parse: [str] }
+  titulo:    { path: title }
+  preco:     { path: price, parse: [money_br] }
+  paginas:   { path: pages, parse: [int_first] }
+  autor:     { path: author.name }
+  capa:      { path: "covers.0.url" }
+  publicado_em: { path: publishedAt, parse: [epoch_to_iso] }
+
+attributes:
+  from: details
+  name_key: key
+  value_key: val
+  map:
+    isbn:    { field: isbn }
+    format:
+      field: formato
+      raw_field: formato_bruto
+      enum:
+        capa_dura: [capa dura, hardcover]
+        brochura: [brochura, paperback]
+      enum_default: outro
+    weight:  { field: peso_g, parse: [int_first] }

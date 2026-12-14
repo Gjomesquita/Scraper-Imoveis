@@ -1,0 +1,30 @@
+{
+  "versao_redutor": "1.0.0",
+  "caso": "anuncio_ressuscitado",
+  "descricao": "lastBumpAgeSecs maior que zero (anúncio renovado); dois itens com 0 de contraste.",
+  "sintetico": false,
+  "data_captura": "2026-12-03",
+  "entrada": null,
+  "entrada_sha256": null,
+  "categoria_id": null,
+  "pagina": 1,
+  "parametros_busca": null,
+  "total_de_anuncios": 8,
+  "tamanho_pagina": 50,
+  "itens": 8,
+  "slots": 0,
+  "origem": "itens reais escolhidos de propósito entre as páginas capturadas do lote",
+  "total_de_anuncios_ajustado": true,
+  "ids_do_caso": [
+    9000000007,
+    9000000017,
+    9000000018,
+    9000000161,
+    9000000180,
+    9000000272
+  ],
+  "ids_de_contraste": [
+    9000000001,
+    9000000002
+  ]
+}

@@ -1,0 +1,28 @@
+{
+  "versao_redutor": "1.0.0",
+  "caso": "destaque",
+  "descricao": "isFeatured e hasRealEstateHighlight verdadeiros (fixedOnTop nunca é verdadeiro nos dados reais: veja destaque_fixo_no_topo).",
+  "sintetico": false,
+  "data_captura": "2026-12-03",
+  "entrada": null,
+  "entrada_sha256": null,
+  "categoria_id": null,
+  "pagina": 1,
+  "parametros_busca": null,
+  "total_de_anuncios": 6,
+  "tamanho_pagina": 50,
+  "itens": 6,
+  "slots": 0,
+  "origem": "itens reais escolhidos de propósito entre as páginas capturadas do lote",
+  "total_de_anuncios_ajustado": true,
+  "ids_do_caso": [
+    9000000056,
+    9000000180,
+    9000000017,
+    9000000018,
+    9000000019
+  ],
+  "ids_de_contraste": [
+    9000000001
+  ]
+}

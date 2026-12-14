@@ -1,0 +1,26 @@
+{
+  "versao_redutor": "1.0.0",
+  "caso": "venda_valor_alto",
+  "descricao": "Os 5 maiores valores de venda do lote.",
+  "sintetico": false,
+  "data_captura": "2026-12-03",
+  "entrada": null,
+  "entrada_sha256": null,
+  "categoria_id": "1001",
+  "pagina": 1,
+  "parametros_busca": null,
+  "total_de_anuncios": 5,
+  "tamanho_pagina": 50,
+  "itens": 5,
+  "slots": 0,
+  "origem": "itens reais escolhidos de propósito entre as páginas capturadas do lote",
+  "total_de_anuncios_ajustado": true,
+  "ids_do_caso": [
+    9000000266,
+    9000000273,
+    9000000173,
+    9000000274,
+    9000000284
+  ],
+  "ids_de_contraste": []
+}
