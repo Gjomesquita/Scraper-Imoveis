@@ -227,7 +227,7 @@ def test_engine_src_nao_conhece_imoveis_nem_olx() -> None:
 
 
 def test_engine_src_so_importa_dependencias_permitidas() -> None:
-    permitidos = {"pydantic", "yaml", "scraper_engine"}
+    permitidos = {"pydantic", "yaml", "curl_cffi", "scraper_engine"}  # D47 + curl_cffi (S5a)
     stdlib = __import__("sys").stdlib_module_names
     for arq in SRC.rglob("*.py"):
         for no in ast.walk(ast.parse(arq.read_text(encoding="utf-8"))):

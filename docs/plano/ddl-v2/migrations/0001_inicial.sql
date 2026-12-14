@@ -159,6 +159,7 @@ END;
 -- Verificacao: uma execucao (busca + persistencia) de um monitoramento.
 -- status: ok = todas as paginas previstas buscadas e sem bloqueio (so ela conta p/ "sumiu");
 --         parcial = parou antes (max_pages, erro numa pagina); falha = nada utilizavel;
+--         (nota 2026-12-07, D67: se max_pages conta como parcial sera decidido na S6)
 --         pulada = nem tentou (disjuntor aberto ou orcamento esgotado, S2); nunca conta como 'ok' (S2-6).
 -- baseline = 1 nas execucoes ate a primeira 'ok' do monitoramento: povoam a base sem gerar novidade.
 -- ---------------------------------------------------------------------------------------------

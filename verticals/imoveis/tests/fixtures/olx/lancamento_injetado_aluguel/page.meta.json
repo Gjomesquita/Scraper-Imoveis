@@ -1,0 +1,47 @@
+{
+  "versao_redutor": "1.0.0",
+  "caso": "lancamento_injetado_aluguel",
+  "descricao": "Página 1 de aluguel de apartamentos (SP) com os 7 lançamentos injetados (property_developer_name, categoria 1002, tipo 'Venda - ...', preço de venda).",
+  "sintetico": false,
+  "data_captura": "2026-12-10",
+  "entrada": "live-2026-12-10/run1/pagina-001.html",
+  "entrada_sha256": "576b146eea7f8ad3240d8747c32297e2364a1e1c20b05c68d80ac58a0fcc6797",
+  "categoria_id": "1002",
+  "pagina": 1,
+  "parametros_busca": {
+    "caminho": "/imoveis/aluguel/apartamentos/estado-sp",
+    "consulta": {}
+  },
+  "total_de_anuncios": 256289,
+  "tamanho_pagina": 50,
+  "itens": 50,
+  "slots": 7,
+  "origem": "página inteira capturada ao vivo (docs/fontes/olx-imoveis.md, seção 'Verificação de 2026-12-10')",
+  "pagina_pedida": 1,
+  "caminho_canonico": "/imoveis/aluguel/apartamentos/estado-sp",
+  "exercita": [
+    "D87: exclude lancamento_injetado (property_developer_name) nos ids_injetados",
+    "D88: finalidade_conflitante (categoria 1002 contra o prefixo 'Venda')",
+    "D89: os mesmos ids nas mesmas posições de toda listagem",
+    "D90: contraste, canonicalUrl coerente com o caminho pedido",
+    "D91: contraste, pageIndex igual à página pedida"
+  ],
+  "ids_injetados": [
+    9000000317,
+    9000000324,
+    9000000331,
+    9000000338,
+    9000000345,
+    9000000352,
+    9000000359
+  ],
+  "posicoes_injetados": [
+    6,
+    13,
+    20,
+    27,
+    34,
+    41,
+    48
+  ]
+}

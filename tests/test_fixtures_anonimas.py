@@ -8,8 +8,9 @@ Para TODA fixture em ``verticals/imoveis/tests/fixtures/olx`` falha se:
 4. o arquivo passar de 120 KB;
 5. faltar o ``.meta.json``.
 
-Há também testes do próprio detector (injetam uma violação em ``tmp_path`` e exigem falha)
-e do determinismo do redutor.
+Há também testes do próprio detector (injetam uma violação em ``tmp_path`` e exigem falha),
+do determinismo do redutor e de que as fixtures do lote ao vivo de 2026-12-10 (D93) continuam
+mostrando o caso que o ``.meta.json`` diz.
 """
 
 from __future__ import annotations
@@ -29,12 +30,15 @@ from reduzir_fixture import (
     CAMPOS_SLOT,
     CAMPOS_TOPO,
     ID_FIXTURE_INICIAL,
+    MARCADOR_CONSTRUTORA,
+    PROPRIEDADE_CONSTRUTORA,
     PROPRIEDADES_PERMITIDAS,
     detectar_pii,
     limpar_texto,
     montar_html,
     percorrer_strings,
     reduzir_html,
+    reescrever_canonica,
     rsc_objetos,
 )
 
@@ -43,7 +47,16 @@ PASTA_FIXTURES = RAIZ / "verticals" / "imoveis" / "tests" / "fixtures" / "olx"
 LIMITE_BYTES = 120 * 1024
 
 #: Caminhos (último trecho) cujo valor é uma URL: só se confere o domínio, não telefone.
-CAMPOS_URL = ("url", "original", "originalWebp")
+CAMPOS_URL = ("url", "original", "originalWebp", "canonicalUrl")
+
+#: Fixtures do lote ao vivo de 2026-12-10 (D93).
+CASOS_AO_VIVO = (
+    "lancamento_injetado_aluguel",
+    "terrenos_pagina_completa",
+    "comercio_pagina_completa",
+    "teto_de_pagina",
+    "fallback_slug_inexistente",
+)
 
 
 def _paginas(pasta: Path) -> list[Path]:
@@ -84,6 +97,12 @@ def _problemas_item(item: Mapping[str, Any]) -> list[str]:
         problemas += _chaves_fora(p, CAMPOS_PROPRIEDADE, "properties")
         if isinstance(p, Mapping) and p.get("name") not in PROPRIEDADES_PERMITIDAS:
             problemas.append(f"properties: nome fora da lista de permissão: {p.get('name')}")
+        if (
+            isinstance(p, Mapping)
+            and p.get("name") == PROPRIEDADE_CONSTRUTORA
+            and p.get("value") != MARCADOR_CONSTRUTORA
+        ):
+            problemas.append("properties: nome da construtora sem marcador")
     imagens = item.get("images")
     if isinstance(imagens, list):
         if len(imagens) > 1:
@@ -140,6 +159,7 @@ def verificar_pagina(caminho: Path) -> list[str]:
 def test_ha_fixtures_para_verificar() -> None:
     nomes = {p.parent.name for p in _paginas(PASTA_FIXTURES)}
     assert {"aluguel_pagina_completa", "venda_pagina_completa", "slot_sem_listid"} <= nomes
+    assert set(CASOS_AO_VIVO) <= nomes
 
 
 @pytest.mark.parametrize("pagina", _paginas(PASTA_FIXTURES), ids=lambda p: p.parent.name)
@@ -231,6 +251,14 @@ def test_detector_aceita_fixture_limpa(tmp_path: Path) -> None:
             {"locationDetails": {"municipality": "Santos", "ddd": "13"}},
             "chave fora da lista",
         ),
+        (
+            {"properties": [{"name": PROPRIEDADE_CONSTRUTORA, "value": "Construtora X"}]},
+            "construtora sem marcador",
+        ),
+        (
+            {"properties": [{"name": "property_developer_logo", "value": "x", "label": "y"}]},
+            "nome fora",
+        ),
     ],
 )
 def test_detector_reprova_violacao_injetada(
@@ -256,6 +284,22 @@ def test_detector_reprova_meta_ausente(tmp_path: Path) -> None:
 def test_detector_reprova_slot_com_campo_extra(tmp_path: Path) -> None:
     pagina = _fixture_minima(tmp_path / "slot", [{"advertisingId": "x", "segredo": "y"}])
     assert any("slot" in p for p in verificar_pagina(pagina))
+
+
+def test_detector_reprova_canonica_fora_da_fixture(tmp_path: Path) -> None:
+    pasta = tmp_path / "canonica"
+    pasta.mkdir()
+    html = montar_html(
+        [_item_ok()],
+        total=1,
+        tamanho=50,
+        indice=1,
+        categoria="1002",
+        canonica="https://www.olx.com.br/imoveis/aluguel",
+    )
+    (pasta / "page.html").write_text(html, encoding="utf-8")
+    (pasta / "page.meta.json").write_text("{}", encoding="utf-8")
+    assert any("url em" in p and "canonicalUrl" in p for p in verificar_pagina(pasta / "page.html"))
 
 
 def test_detector_reprova_url_na_casca_do_html(tmp_path: Path) -> None:
@@ -314,6 +358,23 @@ def test_limpar_texto_remove_o_nome_do_vendedor() -> None:
     )
     assert limpar_texto("sem nome", "Ana") == "sem nome"  # nomes curtos demais são ignorados
     assert limpar_texto("texto", None) == "texto"
+
+
+def test_limpar_texto_remove_o_nome_da_construtora() -> None:
+    assert (
+        limpar_texto("CONVIVA PIRATININGA II", construtora="Conviva")
+        == f"{MARCADOR_CONSTRUTORA} PIRATININGA II"
+    )
+    # só palavra inteira: "CEU" não some de "CEUS" nem de "LICEU"
+    assert limpar_texto("CEUS DO LICEU", construtora="CEU") == "CEUS DO LICEU"
+
+
+def test_reescrever_canonica_mantem_o_caminho() -> None:
+    assert (
+        reescrever_canonica("https://www.olx.com.br/imoveis/aluguel/estado-sp")
+        == "https://www.fixture.invalid/imoveis/aluguel/estado-sp"
+    )
+    assert reescrever_canonica("https://exemplo.com/a?b=1") == "https://fixture.invalid/a?b=1"
 
 
 def _html_bruto_sintetico(ids: list[int], *, extra_slot: bool = True) -> str:
@@ -390,6 +451,53 @@ def test_redutor_gera_fixture_anonima(tmp_path: Path) -> None:
     assert "ddd" not in primeiro["locationDetails"]
 
 
+def _html_com_lancamento(canonica: str) -> str:
+    """Página sintética com um lançamento injetado (D87) e o ``canonicalUrl`` no payload."""
+    html = _html_bruto_sintetico([1558000001, 1558000002], extra_slot=False)
+    literal = re.search(r'push\(\[1,"(.*?)"\]\)', html, re.S)
+    assert literal
+    linha: str = json.loads('"' + literal.group(1) + '"')
+    _, _, corpo = linha.partition(":")
+    arvore = json.loads(corpo)
+    props = arvore[3]
+    props["canonicalUrl"] = canonica
+    lancamento = props["ads"][1]
+    lancamento["subject"] = "CONVIVA PIRATININGA II"
+    lancamento["properties"] += [
+        {"name": PROPRIEDADE_CONSTRUTORA, "value": "CONVIVA", "label": "Nome da construtora"},
+        {"name": "property_developer_logo", "value": "https://cdn.exemplo.com/l.gif", "label": "x"},
+    ]
+    novo = "20:" + json.dumps(arvore, ensure_ascii=False, separators=(",", ":")) + "\n"
+    return html.replace(literal.group(1), json.dumps(novo, ensure_ascii=False)[1:-1])
+
+
+def test_redutor_troca_o_nome_da_construtora_e_reescreve_a_canonica(tmp_path: Path) -> None:
+    html = _html_com_lancamento("https://www.olx.com.br/imoveis/aluguel")
+    r = reduzir_html(html, {}, manter_canonica=True)
+    pasta = tmp_path / "lanc"
+    pasta.mkdir()
+    (pasta / "page.html").write_text(r.html, encoding="utf-8")
+    (pasta / "page.meta.json").write_text(json.dumps(r.meta), encoding="utf-8")
+    assert verificar_pagina(pasta / "page.html") == []
+    for proibido in ("CONVIVA", "conviva", "property_developer_logo", "olx.com.br", "exemplo"):
+        assert proibido not in r.html
+    props = _achar_props(rsc_objetos(r.html))[0]
+    assert props["canonicalUrl"] == "https://www.fixture.invalid/imoveis/aluguel"
+    lancamento = props["ads"][1]
+    assert lancamento["subject"] == f"{MARCADOR_CONSTRUTORA} PIRATININGA II"
+    construtora = [p for p in lancamento["properties"] if p["name"] == PROPRIEDADE_CONSTRUTORA]
+    assert construtora == [
+        {
+            "name": PROPRIEDADE_CONSTRUTORA,
+            "value": MARCADOR_CONSTRUTORA,
+            "label": "Nome da construtora",
+        }
+    ]
+    # sem pedir, a canônica não entra (o lote das PoCs continua igual, D93)
+    sem = reduzir_html(html, {})
+    assert "canonicalUrl" not in _achar_props(rsc_objetos(sem.html))[0]
+
+
 def test_redutor_e_deterministico() -> None:
     html = _html_bruto_sintetico([1558000001, 1558000002, 1558000003])
     a = reduzir_html(html, {}, caso="x", data_captura="2026-12-03")
@@ -422,3 +530,76 @@ def test_saida_e_lida_como_o_extrator_rsc_json_da_poc() -> None:
     inicio = texto.index('"ads":[') + len('"ads":')
     ads, _ = json.JSONDecoder().raw_decode(texto, inicio)
     assert len(ads) == 3
+
+
+# ----------------------------------------------------------------- lote ao vivo (D93)
+
+
+def _props_e_meta(caso: str) -> tuple[dict[str, Any], dict[str, Any]]:
+    pagina = PASTA_FIXTURES / caso / "page.html"
+    props = _achar_props(rsc_objetos(pagina.read_text(encoding="utf-8")))[0]
+    meta = json.loads(pagina.with_suffix(".meta.json").read_text(encoding="utf-8"))
+    return props, meta
+
+
+@pytest.mark.parametrize("caso", CASOS_AO_VIVO)
+def test_lote_ao_vivo_registra_o_pedido_e_os_injetados(caso: str) -> None:
+    props, meta = _props_e_meta(caso)
+    assert meta["data_captura"] == "2026-12-10"
+    assert meta["exercita"]
+    assert meta["parametros_busca"]["caminho"].startswith("/imoveis/")
+    assert props["pageIndex"] == meta["pagina"]
+    assert props["canonicalUrl"].startswith("https://www.fixture.invalid/")
+    # os 7 lançamentos injetados (D87), nas mesmas posições de toda listagem (D89)
+    itens = [a for a in props["ads"] if a.get("listId") is not None]
+    injetados = [
+        n
+        for n, a in enumerate(itens)
+        if any(p["name"] == PROPRIEDADE_CONSTRUTORA for p in a["properties"])
+    ]
+    assert injetados == meta["posicoes_injetados"] == [6, 13, 20, 27, 34, 41, 48]
+    assert [itens[n]["listId"] for n in injetados] == meta["ids_injetados"]
+
+
+def test_teto_de_pagina_devolve_indice_diferente_do_pedido() -> None:
+    props, meta = _props_e_meta("teto_de_pagina")
+    assert meta["parametros_busca"]["consulta"] == {"o": "101"}
+    assert (meta["pagina_pedida"], props["pageIndex"]) == (101, 100)  # D91
+
+
+def test_fallback_serve_canonica_que_nao_prefixa_o_pedido() -> None:
+    props, meta = _props_e_meta("fallback_slug_inexistente")
+    canonico = props["canonicalUrl"].removeprefix("https://www.fixture.invalid")
+    assert canonico == meta["caminho_canonico"] == "/imoveis/aluguel"
+    assert "cidade-inexistente-xyz" in meta["parametros_busca"]["caminho"]
+    # D90: a canônica difere do pedido. Atenção: ela é prefixo LITERAL do caminho pedido,
+    # então um ``startswith`` simples não pega este fallback.
+    assert canonico != meta["parametros_busca"]["caminho"]
+    assert meta["parametros_busca"]["caminho"].startswith(canonico + "/")
+    # contraste: nas outras páginas do lote a canônica é o próprio caminho pedido
+    for caso in set(CASOS_AO_VIVO) - {"fallback_slug_inexistente"}:
+        _, outro = _props_e_meta(caso)
+        assert outro["caminho_canonico"] == outro["parametros_busca"]["caminho"]
+
+
+@pytest.mark.parametrize(
+    ("caso", "categoria"),
+    [("terrenos_pagina_completa", "1100"), ("comercio_pagina_completa", "1120")],
+)
+def test_terrenos_e_comercio_tem_a_categoria_da_pagina_nos_injetados(
+    caso: str, categoria: str
+) -> None:
+    props, meta = _props_e_meta(caso)
+    assert props["selectedCategoryCode"] == categoria
+    itens = [a for a in props["ads"] if a.get("listId") is not None]
+    assert {a["listingCategoryId"] for a in itens} == {categoria}
+    tipos = {
+        a["listId"]: next(
+            (p["value"] for p in a["properties"] if p["name"] == "real_estate_type"), None
+        )
+        for a in itens
+    }
+    # os injetados são apartamentos à venda (D88: tipo_conflitante em terrenos)
+    assert {tipos[i] for i in meta["ids_injetados"]} == {"Venda - apartamento padrão"}
+    resto = {t for i, t in tipos.items() if i not in meta["ids_injetados"]}
+    assert resto == ({"Terrenos"} if categoria == "1100" else {None})

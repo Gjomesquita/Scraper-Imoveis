@@ -1,0 +1,44 @@
+{
+  "versao_redutor": "1.0.0",
+  "caso": "fallback_slug_inexistente",
+  "descricao": "Slug de cidade inventado servido com 200 e canonicalUrl /imoveis/aluguel (Brasil inteiro, 581602 anúncios): fallback silencioso.",
+  "sintetico": false,
+  "data_captura": "2026-12-10",
+  "entrada": "live-2026-12-10/run3/pagina-006.html",
+  "entrada_sha256": "ab02ef6411f5a9655c0d1eb4b6ec46d2808fee9c560ae8a5e2e2192af437f111",
+  "categoria_id": "1002",
+  "pagina": 1,
+  "parametros_busca": {
+    "caminho": "/imoveis/aluguel/estado-sp/sao-paulo-e-regiao/outras-cidades/cidade-inexistente-xyz",
+    "consulta": {}
+  },
+  "total_de_anuncios": 581602,
+  "tamanho_pagina": 50,
+  "itens": 50,
+  "slots": 7,
+  "origem": "página inteira capturada ao vivo (docs/fontes/olx-imoveis.md, seção 'Verificação de 2026-12-10')",
+  "pagina_pedida": 1,
+  "caminho_canonico": "/imoveis/aluguel",
+  "exercita": [
+    "D90: caminho canônico não é prefixo coerente do pedido: unexpected_redirect, a página nunca vira resultado",
+    "D87: exclude lancamento_injetado nos ids_injetados"
+  ],
+  "ids_injetados": [
+    9000000317,
+    9000000656,
+    9000000324,
+    9000000331,
+    9000000338,
+    9000000345,
+    9000000352
+  ],
+  "posicoes_injetados": [
+    6,
+    13,
+    20,
+    27,
+    34,
+    41,
+    48
+  ]
+}

@@ -3,7 +3,7 @@
 > Cópia em Markdown do doc do Claude Docs, salva em 2026-12-04 (revisão 32).
 > Rascunho atualizado com as decisões de 2026-12-04. Referência de decisões e evidências: `00-decisoes.md`. Se houver divergência, `00-decisoes.md` vale.
 
-> **Nota (2026-12-07):** decisões D42 em diante estão em `docs/decisoes/` e ainda não entraram nesta cópia. Em particular: M8 (nomes da saída) segue D48 e D52; M12 (CLI) segue D53 e D54.
+> **Nota (2026-12-07):** decisões D42 em diante estão em `docs/decisoes/` e ainda não entraram nesta cópia. Em particular: M8 (nomes da saída) segue D48 e D52; M12 (CLI) segue D53, D54, D61, D62 e D72; estatísticas seguem D63 e D69.
 
 ## Visão e objetivos
 

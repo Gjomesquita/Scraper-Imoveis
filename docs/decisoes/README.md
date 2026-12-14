@@ -65,3 +65,35 @@ As quatro que o plano de bootstrap exige antes do código, todas já decididas:
 | D62 | [O comando é `scraper-engine scrape`](0062-nome-do-comando.md) | Decidido |
 | D63 | [Estatísticas do CLI em português, com os nomes do `RunResult`](0063-estatisticas-em-portugues.md) | Decidido |
 | D64 | [Horário dos logs em UTC com `Z`](0064-logs-em-utc.md) | Decidido |
+| D65 | [Blocos `fetch` e `expect` da spec (S5a)](0065-blocos-fetch-e-expect-da-spec.md) | Decidido |
+| D66 | [Desfechos com orçamento, disjuntor e regra dos 50%](0066-desfechos-da-s5a.md) | Decidido |
+| D67 | [O engine informa `stop_reason`; a plataforma decide o status da verificação](0067-stop-reason-no-engine.md) | Decidido |
+| D68 | [`file://` fica fora do espaçamento, disjuntor, orçamento e robots](0068-file-fora-do-guard.md) | Decidido |
+| D69 | [Nomes das estatísticas de fetch seguem o DDL](0069-nomes-das-estatisticas-de-fetch.md) | Decidido |
+| D70 | [Estado de saúde em memória por processo na S5a](0070-estado-em-memoria-no-cli.md) | Decidido |
+| D71 | [Falha ao ler o robots.txt em `strict`](0071-falha-do-robots-txt.md) | Decidido |
+| D72 | [Opção `--log-level`; `--max-pages` e `--debug-html` na S5b](0072-opcoes-de-log-e-debug.md) | Decidido |
+| D73 | [Fatia S5 dividida em S5a e S5b](0073-s5-dividida-em-s5a-e-s5b.md) | Decidido |
+| D74 | [Regras de fetch que os docs não cobriam (S5a)](0074-regras-de-fetch-da-s5a.md) | Decidido |
+| D75 | [Nomes complementares das estatísticas de fetch](0075-nomes-complementares-das-estatisticas.md) | Decidido |
+| D76 | [Guardas e limites de conteúdo da spec da OLX](0076-guardas-da-spec-da-olx.md) | Decidido |
+| D77 | [Parâmetros de busca de imóveis: um objeto validado pela vertical](0077-parametros-de-busca-de-imoveis.md) | Decidido |
+| D78 | [Bloco `search` da spec e modelo de parâmetros pelo registro da vertical](0078-bloco-search-da-spec.md) | Decidido |
+| D79 | [Só filtros verificados vão para a URL](0079-filtros-verificados-na-url.md) | Decidido (terreno: D92) |
+| D80 | [Uma run são várias buscas, cada uma com suas páginas](0080-buscas-de-uma-run.md) | Decidido |
+| D81 | [Paginação por parâmetro de página](0081-paginacao.md) | Decidido |
+| D82 | [Identidade do item na run e páginas repetidas](0082-identidade-entre-paginas.md) | Decidido |
+| D83 | [Conferência de página pedida adiada](0083-conferencia-de-pagina-adiada.md) | Substituído por D90 |
+| D84 | [`--debug-html` exige pasta explícita](0084-debug-html.md) | Decidido |
+| D85 | [Parâmetros e filtros de imóveis após a S5b](0085-parametros-e-filtros-da-s5b.md) | Decidido (terreno: D92) |
+| D86 | [Nomes de avisos e motivos de descarte da S5b](0086-nomes-de-avisos-e-motivos-da-s5b.md) | Decidido |
+| D87 | [Exclusão de itens declarada na spec (camada 1)](0087-exclusao-declarada-na-spec.md) | Decidido |
+| D88 | [Invariantes de coerência da vertical de imóveis (camada 2)](0088-invariantes-da-vertical.md) | Decidido |
+| D89 | [Detector de itens ubíquos, só aviso (camada 3)](0089-detector-de-itens-ubiquos.md) | Decidido |
+| D90 | [Conferência da página servida pelo `canonicalUrl`](0090-conferencia-da-pagina-servida.md) | Decidido |
+| D91 | [A busca para quando o `pageIndex` devolvido difere do pedido](0091-parada-por-pageindex.md) | Decidido |
+| D92 | [Terreno é sempre venda; comércio é aluguel, mas fica de fora](0092-terreno-e-venda.md) | Decidido |
+| D93 | [Fixtures dos casos da verificação ao vivo](0093-fixtures-da-verificacao-ao-vivo.md) | Decidido |
+| D94 | [Caminho próprio por valor do parâmetro de `expand`](0094-caminho-por-valor-de-expand.md) | Decidido |
+| D95 | [Ajustes da S5c que os docs não cobriam](0095-ajustes-da-s5c.md) | Decidido |
+| D96 | [`expand_paths`, lista vazia e guardas na carga da spec](0096-expand-paths-na-spec.md) | Decidido |

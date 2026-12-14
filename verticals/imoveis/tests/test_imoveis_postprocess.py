@@ -20,11 +20,15 @@ from scraper_imoveis.postprocess import (
     CAMPOS_SEM_COLUNA,
     POSPROCESSADORES,
     calcular_total_mensal,
+    conferir_coerencia,
     definir_finalidade,
     filtrar_finalidade,
     filtrar_localizacao,
+    filtrar_minimos,
+    filtrar_preco_e_tipo,
     mover_sem_coluna,
     normalizar_nome,
+    prefixo_de_finalidade,
 )
 
 
@@ -239,6 +243,58 @@ def test_sem_params_nada_e_filtrado() -> None:
 # --- mover_sem_coluna (D39) ---
 
 
+def com_atributos(**atributos: Any) -> dict[str, Any]:
+    i = item()
+    i["atributos"] = {**i["atributos"], **atributos}
+    return i
+
+
+@pytest.mark.parametrize(
+    ("param", "atributo", "nome"),
+    [
+        ("quartos_min", "quartos", "quartos"),
+        ("area_min_m2", "area_m2", "area"),
+        ("vagas_min", "vagas", "vagas"),
+    ],
+)
+def test_minimo_descarta_abaixo_e_mantem_igual_ou_acima(
+    param: str, atributo: str, nome: str
+) -> None:
+    """D79: quartos, área e vagas mínimos são filtro depois da extração (>=)."""
+    c = ctx(**{param: 2})
+    with pytest.raises(Descartar) as exc:
+        filtrar_minimos(com_atributos(**{atributo: 1}), c)
+    assert exc.value.motivo == f"{nome}_abaixo_do_minimo"
+    for valor in (2, 3):
+        i = com_atributos(**{atributo: valor})
+        assert filtrar_minimos(i, c) == i
+
+
+@pytest.mark.parametrize(
+    ("param", "nome"), [("quartos_min", "quartos"), ("area_min_m2", "area"), ("vagas_min", "vagas")]
+)
+def test_minimo_descarta_item_sem_o_atributo(param: str, nome: str) -> None:
+    """Como o filtro de cidade (D50): sem o valor, o item não prova que atende ao mínimo."""
+    with pytest.raises(Descartar) as exc:
+        filtrar_minimos(item(), ctx(**{param: 0}))
+    assert exc.value.motivo == f"sem_{nome}"
+
+
+def test_minimo_de_area_com_fracao_e_sem_params_nada_e_filtrado() -> None:
+    i = com_atributos(quartos=None, area_m2=45.5, vagas=None)
+    assert filtrar_minimos(i, ctx(area_min_m2=45.5)) == i
+    with pytest.raises(Descartar, match="area_abaixo_do_minimo"):
+        filtrar_minimos(i, ctx(area_min_m2=45.6))
+    assert filtrar_minimos(i, ctx()) == i
+    assert filtrar_minimos(i, ctx(quartos_min=None)) == i
+
+
+def test_minimos_sao_conferidos_em_ordem() -> None:
+    i = com_atributos(quartos=1, area_m2=10.0, vagas=0)
+    with pytest.raises(Descartar, match="quartos_abaixo_do_minimo"):
+        filtrar_minimos(i, ctx(quartos_min=2, area_min_m2=50, vagas_min=1))
+
+
 def test_campos_sem_coluna_vao_para_o_fim_de_atributos_sem_mudar_o_valor() -> None:
     entrada = item(categoria=None)
     saida = mover_sem_coluna(entrada, ctx())
@@ -270,8 +326,153 @@ def test_titulo_nunca_influencia_a_saida() -> None:
 def test_ordem_dos_posprocessadores() -> None:
     assert POSPROCESSADORES == (
         definir_finalidade,
+        conferir_coerencia,
         filtrar_finalidade,
         filtrar_localizacao,
+        filtrar_minimos,
+        filtrar_preco_e_tipo,
         calcular_total_mensal,
         mover_sem_coluna,
     )
+
+
+# D85: faixa de preço e tipos depois da extração.
+def _ctx_pt(**params: Any) -> ContextoPos:
+    return ContextoPos(params=params, fonte="olx-imoveis", vertical="imoveis")
+
+
+def _item_pt(preco_aluguel: int | None, tipo: str | None) -> dict[str, Any]:
+    return {
+        "preco_venda_cent": None,
+        "preco_aluguel_cent": preco_aluguel,
+        "atributos": {"tipo_imovel": tipo},
+    }
+
+
+@pytest.mark.parametrize(
+    ("item", "params", "motivo"),
+    [
+        (_item_pt(None, "casa"), {"preco_min_cent": 1}, "sem_preco"),
+        (_item_pt(99, "casa"), {"preco_min_cent": 100}, "preco_abaixo_do_minimo"),
+        (_item_pt(201, "casa"), {"preco_max_cent": 200}, "preco_acima_do_maximo"),
+        (_item_pt(150, None), {"tipos": ["casa"]}, "sem_tipo"),
+        (_item_pt(150, "apartamento"), {"tipos": ["casa"]}, "tipo_diferente"),
+    ],
+)
+def test_filtrar_preco_e_tipo_descarta(
+    item: dict[str, Any], params: dict[str, Any], motivo: str
+) -> None:
+    with pytest.raises(Descartar) as exc:
+        filtrar_preco_e_tipo(item, _ctx_pt(**params))
+    assert exc.value.motivo == motivo
+
+
+def test_filtrar_preco_e_tipo_mantem_dentro_da_faixa_e_do_tipo() -> None:
+    item = _item_pt(150, "casa")
+    params = {"preco_min_cent": 150, "preco_max_cent": 150, "tipos": ["casa"]}
+    assert filtrar_preco_e_tipo(item, _ctx_pt(**params)) == item
+    assert filtrar_preco_e_tipo(item, _ctx_pt()) == item
+
+
+# --- D92: terreno é venda; comércio fica sem finalidade ---
+
+
+def test_terreno_e_venda() -> None:
+    saida = definir_finalidade(item(categoria="1100"), ctx())
+    assert (saida["finalidade"], saida["preco_venda_cent"], saida["preco_aluguel_cent"]) == (
+        "venda",
+        250000,
+        None,
+    )
+
+
+def test_comercio_continua_sem_finalidade() -> None:
+    saida = definir_finalidade(item(categoria="1120"), ctx())
+    assert (saida["finalidade"], saida["preco_venda_cent"], saida["preco_aluguel_cent"]) == (
+        None,
+        None,
+        None,
+    )
+
+
+# --- D88: invariantes de coerência (camada 2) ---
+
+
+def com_tipo(categoria: str | None, tipo: str | None, bruto: str | None) -> dict[str, Any]:
+    """Item como sai da spec, com o tipo e o texto do tipo dados."""
+    i = item(categoria=categoria)
+    i["atributos"] = {**i["atributos"], "tipo_imovel": tipo}
+    if bruto is not None:
+        i["atributos"]["tipo_imovel_bruto"] = bruto
+    return i
+
+
+def coerente(categoria: str | None, tipo: str | None, bruto: str | None) -> dict[str, Any]:
+    """Item depois de ``definir_finalidade``."""
+    return definir_finalidade(com_tipo(categoria, tipo, bruto), ctx())
+
+
+@pytest.mark.parametrize(
+    ("texto", "prefixo"),
+    [
+        ("Venda - apartamento padrão", "venda"),
+        ("Aluguel - casa padrão", "aluguel"),
+        ("  aluguel-quarto", "aluguel"),
+        ("VENDA", "venda"),
+        ("Terrenos", None),
+        ("Vendas e locação", None),
+        ("Apartamento à venda", None),
+        (None, None),
+    ],
+)
+def test_prefixo_de_finalidade(texto: str | None, prefixo: str | None) -> None:
+    assert prefixo_de_finalidade(texto) == prefixo
+
+
+@pytest.mark.parametrize(
+    ("categoria", "tipo", "bruto", "motivo"),
+    [
+        # lançamento injetado numa busca de aluguel: categoria 1002, texto "Venda - ..."
+        ("1002", "apartamento", "Venda - apartamento padrão", "finalidade_conflitante"),
+        ("1001", "casa", "Aluguel - casa padrão", "finalidade_conflitante"),
+        # lançamento injetado numa busca de terrenos: categoria 1100, tipo apartamento
+        ("1100", "apartamento", "Venda - apartamento padrão", "tipo_conflitante"),
+        ("1100", "outro", "Chácara", "tipo_conflitante"),
+    ],
+)
+def test_conferir_coerencia_descarta(
+    categoria: str, tipo: str | None, bruto: str | None, motivo: str
+) -> None:
+    with pytest.raises(Descartar) as exc:
+        conferir_coerencia(coerente(categoria, tipo, bruto), ctx())
+    assert exc.value.motivo == motivo
+
+
+@pytest.mark.parametrize(
+    ("categoria", "tipo", "bruto"),
+    [
+        ("1002", "apartamento", "Aluguel - apartamento padrão"),
+        ("1001", "casa", "Venda - casa padrão"),
+        ("1002", "apartamento", "Apartamento"),  # sem prefixo, não confere
+        ("1002", None, None),  # sem tipo nenhum
+        ("1100", "terreno", "Terrenos"),
+        ("1100", None, None),  # sem tipo, não confere o tipo
+        ("1120", "apartamento", "Venda - apartamento padrão"),  # sem finalidade, não confere
+        (None, "apartamento", "Venda - apartamento padrão"),  # categoria desconhecida
+    ],
+)
+def test_conferir_coerencia_mantem(
+    categoria: str | None, tipo: str | None, bruto: str | None
+) -> None:
+    entrada = coerente(categoria, tipo, bruto)
+    original = copy.deepcopy(entrada)
+    assert conferir_coerencia(entrada, ctx()) == entrada
+    assert entrada == original
+
+
+def test_coerencia_vem_antes_dos_filtros_da_busca() -> None:
+    """O injetado de terrenos numa busca de apartamentos sai pelo defeito, não pelo filtro."""
+    c = ctx(finalidade="venda", tipos=["apartamento"], cidade="Outra Cidade")
+    with pytest.raises(Descartar) as exc:
+        aplicar_todos(com_tipo("1100", "apartamento", "Venda - apartamento padrão"), c)
+    assert exc.value.motivo == "tipo_conflitante"

@@ -10,7 +10,13 @@ byte a byte. Regras (``docs/plano/08-proposta-anonimizacao-fixtures.md``):
    lote), com a mesma troca no fim da ``url`` e no slug do título; a tabela real -> fixture
    fica FORA do git (``verticals/imoveis/tests/fixtures/raw/``);
 4. só a primeira foto, com URL trocada por ``https://img.fixture.invalid/<n>.jpg|.webp``;
-5. slots de publicidade (sem ``listId``) ficam só com ``advertisingId`` trocado por marcador.
+5. slots de publicidade (sem ``listId``) ficam só com ``advertisingId`` trocado por marcador;
+6. (D93) o nome da construtora (``property_developer_name``) é texto livre: o valor vira
+   ``[CONSTRUTORA]`` e o nome some do título; ``canonicalUrl`` (só no lote de 2026-12-10)
+   mantém o caminho e troca o host por ``*.fixture.invalid``.
+
+O ``regerar`` processa primeiro o lote das PoCs (D41) e depois o lote da verificação ao vivo
+de 2026-12-10 (D93), continuando a mesma tabela de ids: as fixtures do primeiro lote não mudam.
 
 Uso (a partir da raiz do repositório)::
 
@@ -80,7 +86,12 @@ PROPRIEDADES_PERMITIDAS: tuple[str, ...] = (
     "bathrooms",
     "garage_spaces",
     "real_estate_type",
+    # D93: sinal do lançamento injetado (D87); o valor (nome da construtora) vira marcador.
+    "property_developer_name",
 )
+#: Propriedade cujo valor é o nome da construtora (texto livre, D93).
+PROPRIEDADE_CONSTRUTORA = "property_developer_name"
+MARCADOR_CONSTRUTORA = "[CONSTRUTORA]"
 CAMPOS_PROPRIEDADE: tuple[str, ...] = ("name", "value", "label")
 #: ``locationDetails`` sem ``ddd``.
 CAMPOS_LOCALIZACAO: tuple[str, ...] = ("municipality", "neighbourhood", "uf")
@@ -95,6 +106,8 @@ CAMPOS_TOPO: tuple[str, ...] = (
     "topoVipSelection",
     "selectedCategoryCode",
     "pageType",
+    # D93: URL canônica da página servida (D90), com o host trocado por ``*.fixture.invalid``.
+    "canonicalUrl",
 )
 
 # ----------------------------------------------------------------- limpeza de texto livre
@@ -126,13 +139,18 @@ def _url_fora_da_fixture(achado: str) -> bool:
     return not _host_de_fixture(host)
 
 
-def limpar_texto(texto: str, vendedor: str | None = None) -> str:
+def limpar_texto(texto: str, vendedor: str | None = None, *, construtora: str | None = None) -> str:
     """Troca por marcadores telefone, e-mail, CPF/CNPJ, URL e CRECI do texto livre.
 
     Se ``vendedor`` (nome do anunciante, de ``olxPay``) aparecer no texto, vira ``[VENDEDOR]``.
+    Se ``construtora`` (``property_developer_name``, D93) aparecer como palavra inteira, vira
+    ``[CONSTRUTORA]``.
     """
     if vendedor and len(vendedor.strip()) >= 4:
         texto = re.sub(re.escape(vendedor.strip()), "[VENDEDOR]", texto, flags=re.IGNORECASE)
+    if construtora and len(construtora.strip()) >= 2:
+        padrao = rf"(?<!\w){re.escape(construtora.strip())}(?!\w)"
+        texto = re.sub(padrao, MARCADOR_CONSTRUTORA, texto, flags=re.IGNORECASE)
     texto = _EMAIL.sub("[EMAIL]", texto)
     texto = _URL_ESQUEMA.sub("[URL]", texto)
     texto = _URL_NUA.sub("[URL]", texto)
@@ -236,17 +254,20 @@ class PaginaBruta:
     tamanho: int | None
     indice: int | None
     categoria: str | None
+    canonica: str | None = None
 
 
 def ler_pagina(html: str) -> PaginaBruta:
     texto = rsc_texto(html)
     cat = re.search(r'"selectedCategoryCode":"(\d+)"', texto)
+    canonica = re.search(r'"canonicalUrl":"([^"]*)"', texto)
     return PaginaBruta(
         ads=_maior_ads(texto),
         total=_inteiro(texto, "totalOfAds"),
         tamanho=_inteiro(texto, "pageSize"),
         indice=_inteiro(texto, "pageIndex"),
         categoria=cat.group(1) if cat else None,
+        canonica=canonica.group(1) if canonica else None,
     )
 
 
@@ -290,8 +311,21 @@ def reescrever_url(url: str, subject: str, novo_id: int) -> str:
     return f"https://{novo_host}/" + "/".join([*pasta, ultimo])
 
 
-def _limpo(valor: Any, vendedor: str | None = None) -> Any:
-    return limpar_texto(valor, vendedor) if isinstance(valor, str) else valor
+def reescrever_canonica(url: str) -> str:
+    """``canonicalUrl``: mantém caminho e consulta (D90 compara o caminho), troca o host."""
+    partes = urlsplit(url)
+    host = partes.hostname or ""
+    sufixo = ".olx.com.br"
+    sub = slugificar(host[: -len(sufixo)]) if host.endswith(sufixo) else ""
+    novo_host = f"{sub}.{DOMINIO_FIXTURE}" if sub else DOMINIO_FIXTURE
+    consulta = f"?{partes.query}" if partes.query else ""
+    return f"https://{novo_host}{partes.path or '/'}{consulta}"
+
+
+def _limpo(valor: Any, vendedor: str | None = None, construtora: str | None = None) -> Any:
+    return (
+        limpar_texto(valor, vendedor, construtora=construtora) if isinstance(valor, str) else valor
+    )
 
 
 def nome_do_vendedor(bruto: Mapping[str, Any]) -> str | None:
@@ -301,10 +335,24 @@ def nome_do_vendedor(bruto: Mapping[str, Any]) -> str | None:
     return nome if isinstance(nome, str) else None
 
 
+def nome_da_construtora(bruto: Mapping[str, Any]) -> str | None:
+    """Valor de ``property_developer_name`` (D93), usado só para tirá-lo do texto livre."""
+    nome = props_de(bruto).get(PROPRIEDADE_CONSTRUTORA)
+    return nome if nome and nome != "None" else None
+
+
+def _reduzir_propriedade(p: Mapping[str, Any]) -> dict[str, Any]:
+    saida = {c: p[c] for c in CAMPOS_PROPRIEDADE if c in p}
+    if p.get("name") == PROPRIEDADE_CONSTRUTORA and "value" in saida:
+        saida["value"] = MARCADOR_CONSTRUTORA
+    return saida
+
+
 def reduzir_anuncio(bruto: Mapping[str, Any], novo_id: int) -> dict[str, Any]:
     """Item bruto -> item reduzido (só a lista de permissão, textos limpos, ids trocados)."""
     vendedor = nome_do_vendedor(bruto)
-    subject = _limpo(bruto.get("subject"), vendedor)
+    construtora = nome_da_construtora(bruto)
+    subject = _limpo(bruto.get("subject"), vendedor, construtora)
     saida: dict[str, Any] = {}
     for chave in CAMPOS_ITEM:
         if chave not in bruto:
@@ -316,16 +364,20 @@ def reduzir_anuncio(bruto: Mapping[str, Any], novo_id: int) -> dict[str, Any]:
             ok = isinstance(valor, str) and isinstance(subject, str)
             saida[chave] = reescrever_url(valor, subject, novo_id) if ok else None
         elif chave in ("subject", "location"):
-            saida[chave] = subject if chave == "subject" else _limpo(valor, vendedor)
+            saida[chave] = subject if chave == "subject" else _limpo(valor, vendedor, construtora)
         elif chave == "locationDetails":
             saida[chave] = (
-                {c: _limpo(valor[c], vendedor) for c in CAMPOS_LOCALIZACAO if c in valor}
+                {
+                    c: _limpo(valor[c], vendedor, construtora)
+                    for c in CAMPOS_LOCALIZACAO
+                    if c in valor
+                }
                 if isinstance(valor, Mapping)
                 else None
             )
         elif chave == "properties":
             saida[chave] = [
-                {c: p[c] for c in CAMPOS_PROPRIEDADE if c in p}
+                _reduzir_propriedade(p)
                 for p in (valor if isinstance(valor, list) else [])
                 if isinstance(p, Mapping) and p.get("name") in PROPRIEDADES_PERMITIDAS
             ]
@@ -362,8 +414,12 @@ def montar_html(
     tamanho: int | None,
     indice: int | None,
     categoria: str | None,
+    canonica: str | None = None,
 ) -> str:
-    """HTML mínimo com o payload no formato ``self.__next_f.push([1,"<JSON escapado>"])``."""
+    """HTML mínimo com o payload no formato ``self.__next_f.push([1,"<JSON escapado>"])``.
+
+    ``canonica`` (já reescrita) só entra quando dada: o lote das PoCs não a leva.
+    """
     props: dict[str, Any] = {"ads": list(ads)}
     if indice is not None:
         props["pageIndex"] = indice
@@ -375,6 +431,8 @@ def montar_html(
     if categoria is not None:
         props["selectedCategoryCode"] = categoria
     props["pageType"] = "listing"
+    if canonica is not None:
+        props["canonicalUrl"] = canonica
     arvore = ["$", "main", None, {"children": ["$", "$L38", None, props]}]
     linha = "20:" + json.dumps(arvore, ensure_ascii=False, separators=(",", ":")) + "\n"
     # String JSON escapada, sem as aspas externas; "</" escapado para não fechar o <script>.
@@ -452,11 +510,12 @@ def reduzir_html(
     data_captura: str | None = None,
     entrada: str | None = None,
     url_captura: str | None = None,
+    manter_canonica: bool = False,
 ) -> ResultadoReducao:
     """HTML bruto -> fixture reduzida (HTML + meta). ``tabela`` é atualizada com ids novos.
 
     Itens e slots mantêm a ordem original. Mesma entrada com a mesma tabela inicial gera a
-    mesma saída, byte a byte.
+    mesma saída, byte a byte. ``manter_canonica`` (D93) grava o ``canonicalUrl`` reescrito.
     """
     pagina = ler_pagina(html)
     saida: list[dict[str, Any]] = []
@@ -477,6 +536,9 @@ def reduzir_html(
         tamanho=pagina.tamanho,
         indice=pagina.indice,
         categoria=pagina.categoria,
+        canonica=(
+            reescrever_canonica(pagina.canonica) if manter_canonica and pagina.canonica else None
+        ),
     )
     meta = montar_meta(
         caso=caso,
@@ -901,9 +963,169 @@ def regerar(raiz_docs: Path, pasta_saida: Path, pasta_raw: Path) -> int:
         resultado = montar_caso(caso, pool, tabela, DATA_CAPTURA_LOTE)
         log.info("caso %s: %d itens, %d slots", caso.nome, resultado.itens, resultado.slots)
         gravar_fixture(pasta_saida / caso.nome, resultado.html, resultado.meta)
+    # D93: o lote ao vivo vem DEPOIS, continuando a tabela (o primeiro lote não muda).
+    erros += regerar_ao_vivo(pasta_raw / PASTA_AO_VIVO, pasta_saida, tabela)
     gravar_tabela(pasta_raw / "tabela_ids.json", tabela)
     log.info("tabela real->fixture: %d ids em %s", len(tabela), pasta_raw / "tabela_ids.json")
     return 1 if erros else 0
+
+
+# ----------------------------------------------------------------- lote ao vivo (D93)
+
+DATA_CAPTURA_AO_VIVO = "2026-12-10"
+#: Pasta do lote dentro de ``fixtures/raw/`` (fora do git).
+PASTA_AO_VIVO = "live-2026-12-10"
+#: Seção da ficha da fonte que descreve cada página do lote.
+FICHA_AO_VIVO = "docs/fontes/olx-imoveis.md, seção 'Verificação de 2026-12-10'"
+
+
+@dataclass(frozen=True)
+class EntradaAoVivo:
+    """Uma página do lote ao vivo. ``saida`` vazio = só entra na tabela de ids."""
+
+    arquivo: str  # relativo a fixtures/raw/live-2026-12-10
+    saida: str = ""
+    descricao: str = ""
+    exercita: tuple[str, ...] = ()
+
+
+#: Na ordem da captura (a mesma dos ``run*.err``): define a ordem dos ids novos.
+LOTE_AO_VIVO: tuple[EntradaAoVivo, ...] = (
+    EntradaAoVivo(
+        "run1/pagina-001.html",
+        "lancamento_injetado_aluguel",
+        "Página 1 de aluguel de apartamentos (SP) com os 7 lançamentos injetados "
+        "(property_developer_name, categoria 1002, tipo 'Venda - ...', preço de venda).",
+        (
+            "D87: exclude lancamento_injetado (property_developer_name) nos ids_injetados",
+            "D88: finalidade_conflitante (categoria 1002 contra o prefixo 'Venda')",
+            "D89: os mesmos ids nas mesmas posições de toda listagem",
+            "D90: contraste, canonicalUrl coerente com o caminho pedido",
+            "D91: contraste, pageIndex igual à página pedida",
+        ),
+    ),
+    EntradaAoVivo("run2/pagina-001.html"),
+    EntradaAoVivo("run2/pagina-002.html"),
+    EntradaAoVivo("run3/pagina-001.html"),
+    EntradaAoVivo(
+        "run3/pagina-002.html",
+        "terrenos_pagina_completa",
+        "Página 1 de terrenos (SP, categoria 1100): 43 itens 'Terrenos' e os 7 lançamentos "
+        "injetados (apartamentos com a categoria da página).",
+        (
+            "D92: categoria 1100 é venda (terreno)",
+            "D88: tipo_conflitante (apartamento na categoria de terrenos) nos ids_injetados",
+            "D87: exclude lancamento_injetado nos ids_injetados",
+        ),
+    ),
+    EntradaAoVivo(
+        "run3/pagina-003.html",
+        "comercio_pagina_completa",
+        "Página 1 de comércio e indústria (SP, categoria 1120): 43 itens sem real_estate_type "
+        "e os 7 lançamentos injetados (os únicos com tipo).",
+        (
+            "D92: categoria 1120 continua sem mapeamento de finalidade (fica de fora)",
+            "D87: exclude lancamento_injetado nos ids_injetados",
+        ),
+    ),
+    EntradaAoVivo(
+        "run3/pagina-004.html",
+        "teto_de_pagina",
+        "Pedido ?o=101 servido com pageIndex 100: a OLX limita à página 100 sem avisar.",
+        (
+            "D91: pageIndex devolvido (100) difere do pedido (101): a busca para sem "
+            "aproveitar a página, aviso pagina_diferente_da_pedida",
+            "D87: exclude lancamento_injetado nos ids_injetados",
+        ),
+    ),
+    EntradaAoVivo("run3/pagina-005.html"),
+    EntradaAoVivo(
+        "run3/pagina-006.html",
+        "fallback_slug_inexistente",
+        "Slug de cidade inventado servido com 200 e canonicalUrl /imoveis/aluguel "
+        "(Brasil inteiro, 581602 anúncios): fallback silencioso.",
+        (
+            "D90: caminho canônico não é prefixo coerente do pedido: unexpected_redirect, "
+            "a página nunca vira resultado",
+            "D87: exclude lancamento_injetado nos ids_injetados",
+        ),
+    ),
+)
+
+_DEBUG_HTML = re.compile(r"--debug-html: (\S+) gravada em (.+)$")
+
+
+def urls_do_lote_ao_vivo(pasta: Path) -> dict[str, str]:
+    """``runN/pagina-XXX.html`` -> URL pedida, lida das linhas ``--debug-html`` dos ``.err``."""
+    urls: dict[str, str] = {}
+    for err in sorted(pasta.glob("run*.err")):
+        for linha in err.read_text(encoding="utf-8").splitlines():
+            try:
+                registro = json.loads(linha)
+            except json.JSONDecodeError:
+                continue
+            m = _DEBUG_HTML.match(str(registro.get("mensagem", "")))
+            if m:
+                partes = re.split(r"[\\/]", m.group(2).strip())
+                urls["/".join(partes[-2:])] = m.group(1)
+    return urls
+
+
+def _extras_ao_vivo(
+    entrada: EntradaAoVivo, pagina: PaginaBruta, tabela: Tabela, url: str | None
+) -> dict[str, Any]:
+    itens = [i for i in pagina.ads if id_real(i) is not None]
+    injetados = [
+        (n, tabela[id_real(i) or 0])
+        for n, i in enumerate(itens)
+        if PROPRIEDADE_CONSTRUTORA in props_de(i)
+    ]
+    consulta = dict(parse_qsl(urlsplit(url).query)) if url else {}
+    return {
+        "origem": f"página inteira capturada ao vivo ({FICHA_AO_VIVO})",
+        "pagina_pedida": int(consulta.get("o", "1")),
+        "caminho_canonico": urlsplit(pagina.canonica).path if pagina.canonica else None,
+        "exercita": list(entrada.exercita),
+        "ids_injetados": [novo for _, novo in injetados],
+        "posicoes_injetados": [n for n, _ in injetados],
+    }
+
+
+def regerar_ao_vivo(pasta: Path, pasta_saida: Path, tabela: Tabela) -> int:
+    """Lote de 2026-12-10 (D93), continuando ``tabela``. Devolve o número de erros."""
+    if not pasta.is_dir():
+        log.error("%s não existe: fixtures do lote ao vivo não regeradas", pasta)
+        return 1
+    urls = urls_do_lote_ao_vivo(pasta)
+    erros = 0
+    for entrada in LOTE_AO_VIVO:
+        html = (pasta / entrada.arquivo).read_text(encoding="utf-8")
+        url = urls.get(entrada.arquivo)
+        if url is None:
+            log.error("%s: URL pedida não achada nos .err", entrada.arquivo)
+            erros += 1
+        resultado = reduzir_html(
+            html,
+            tabela,
+            caso=entrada.saida or entrada.arquivo,
+            descricao=entrada.descricao,
+            data_captura=DATA_CAPTURA_AO_VIVO,
+            entrada=f"{PASTA_AO_VIVO}/{entrada.arquivo}",
+            url_captura=url,
+            manter_canonica=True,
+        )
+        resultado.meta.update(_extras_ao_vivo(entrada, ler_pagina(html), tabela, url))
+        log.info(
+            "%s: %d itens, %d slots, pageIndex=%s, injetados=%d",
+            entrada.arquivo,
+            resultado.itens,
+            resultado.slots,
+            resultado.meta["pagina"],
+            len(resultado.meta["ids_injetados"]),
+        )
+        if entrada.saida:
+            gravar_fixture(pasta_saida / entrada.saida, resultado.html, resultado.meta)
+    return erros
 
 
 def gravar_tabela(caminho: Path, tabela: Tabela) -> None:
@@ -970,7 +1192,9 @@ def _argumentos(argv: Sequence[str] | None) -> argparse.Namespace:
     uma.add_argument("--url-captura", help="URL pedida (só caminho e consulta vão para o meta)")
     uma.set_defaults(funcao=_cmd_reduzir)
 
-    todas = sub.add_parser("regerar", help="regera todas as fixtures do lote a partir de docs/")
+    todas = sub.add_parser(
+        "regerar", help="regera as fixtures dos dois lotes (PoCs em docs/ e ao vivo em raw/)"
+    )
     todas.add_argument("--docs", help="pasta docs/plano (padrão: a do repositório)")
     todas.add_argument("--saida", default=str(base / "olx"))
     todas.add_argument("--raw", default=str(base / "raw"), help="tabela de ids (ignorada pelo git)")

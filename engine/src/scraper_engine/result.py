@@ -5,19 +5,95 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
-#: Desfecho de uma run (D56, D59). Os ``skipped_*`` do S2 entram na S5, com disjuntor e orçamento.
-Outcome = Literal["ok", "ok_empty_verified", "ok_empty_filtered", "partial", "failed"]
+#: Desfecho de uma run (D56, D59, D66).
+Outcome = Literal[
+    "ok",
+    "ok_empty_verified",
+    "ok_empty_filtered",
+    "partial",
+    "failed",
+    "skipped_breaker",
+    "skipped_budget",
+]
+
+#: Por que a run (ou uma busca) parou (D67). ``max_pages`` só aparece com paginação (D81).
+StopReason = Literal["completed", "max_pages", "budget", "error", "breaker"]
+
+#: Desfechos de uma run que não chegou a processar nenhuma página (D66).
+Pulado = Literal["skipped_breaker", "skipped_budget"]
+
+
+@dataclass(frozen=True)
+class Requisicao:
+    """Uma requisição feita pelo ``Guard`` (nomes da D69, como ``requisicao_log``).
+
+    ``status_http`` é nulo em erro de rede; ``tipo`` é um valor de ``Kind``; ``espera_s`` é o
+    tempo esperado antes da requisição (espaçamento e backoff); ``multiplicador`` é o do
+    espaçamento do domínio no momento da requisição.
+    """
+
+    url: str
+    status_http: int | None
+    tipo: str
+    duracao_ms: int | None
+    bytes: int | None
+    tentativa: int
+    espera_s: float
+    multiplicador: float
+
+    def como_dict(self) -> dict[str, Any]:
+        return {
+            "url": self.url,
+            "status_http": self.status_http,
+            "tipo": self.tipo,
+            "duracao_ms": self.duracao_ms,
+            "bytes": self.bytes,
+            "tentativa": self.tentativa,
+            "espera_s": self.espera_s,
+            "multiplicador": self.multiplicador,
+        }
 
 
 @dataclass
 class PageResult:
-    """O que aconteceu com uma página."""
+    """O que aconteceu com uma página.
+
+    ``status`` é nulo quando não houve resposta (erro de rede, URL proibida pelo robots.txt);
+    ``tipo`` é o ``Kind`` final da página (D69), nulo se ela nem foi buscada.
+    """
 
     url: str
-    status: int
+    status: int | None
     itens_brutos: int = 0
     itens: int = 0
     erro: str | None = None
+    tipo: str | None = None
+    #: Itens descartados por identidade repetida na run (D82).
+    duplicados: int = 0
+
+
+@dataclass
+class BuscaResult:
+    """Uma busca da run (D80): URL da 1ª página, páginas buscadas e por que parou.
+
+    ``itens`` conta os itens mantidos (depois dos pós-processadores) e ``duplicados`` os
+    descartados por identidade repetida (D82) nas páginas desta busca.
+    """
+
+    url: str
+    paginas: int = 0
+    itens: int = 0
+    duplicados: int = 0
+    stop_reason: StopReason = "completed"
+
+    def como_dict(self) -> dict[str, Any]:
+        return {
+            "url": self.url,
+            "paginas": self.paginas,
+            "itens": self.itens,
+            "duplicados": self.duplicados,
+            "stop_reason": self.stop_reason,
+        }
 
 
 @dataclass
@@ -35,13 +111,33 @@ class RunResult:
     total_anunciado: int | None = None
     page_size: int | None = None
     erros: list[str] = field(default_factory=list)
+    #: Por que a run parou (D67).
+    stop_reason: StopReason = "completed"
+    #: Preenchido quando a run parou antes de processar qualquer página (D66).
+    pulado: Pulado | None = None
+    #: Requisições http(s) feitas pelo ``Guard``, na ordem (D69). ``file://`` não entra (D68).
+    requisicoes: list[Requisicao] = field(default_factory=list)
+    #: Avisos que não mudam o desfecho nem o código de saída (D66), por nome.
+    avisos: dict[str, int] = field(default_factory=dict)
+    #: Estado do disjuntor da fonte ao fim da run (D69); nulo sem ``Guard``.
+    disjuntor: dict[str, Any] | None = None
+    #: Multiplicador do espaçamento por domínio ao fim da run.
+    espacamento: dict[str, float] = field(default_factory=dict)
+    #: Uso e limites do orçamento; nulo sem ``Guard``.
+    orcamento: dict[str, Any] | None = None
+    #: Itens descartados por identidade já vista na run (``identity`` da spec, D82).
+    duplicados: int = 0
+    #: Buscas montadas pelo bloco ``search`` (D80); vazia com ``--url``.
+    buscas: list[BuscaResult] = field(default_factory=list)
+    #: Ids do aviso ``itens_ubiquos`` (D89), na ordem em que foram achados; só em buscas.
+    itens_ubiquos: list[Any] = field(default_factory=list)
 
     @property
     def n_paginas(self) -> int:
         return len(self.paginas)
 
     @property
-    def status_http(self) -> dict[str, int]:
+    def status_http(self) -> dict[str, int | None]:
         """Status HTTP por URL de página."""
         return {p.url: p.status for p in self.paginas}
 
@@ -51,16 +147,28 @@ class RunResult:
         return not self.erros
 
     @property
-    def outcome(self) -> Outcome:
-        """Desfecho da run (D56); zero itens só é sucesso se o payload declarar total 0.
+    def falhas_por_tipo(self) -> dict[str, int]:
+        """Requisições que não deram ``ok``, por tipo (inclui as retentadas)."""
+        contagem: dict[str, int] = {}
+        for r in self.requisicoes:
+            if r.tipo != "ok":
+                contagem[r.tipo] = contagem.get(r.tipo, 0) + 1
+        return contagem
 
+    @property
+    def outcome(self) -> Outcome:
+        """Desfecho da run (D56, D59, D60, D66); zero itens só é sucesso se confirmado.
+
+        - ``skipped_breaker``/``skipped_budget``: a run parou antes da primeira página;
         - ``ok``: há itens e nenhum erro;
-        - ``partial``: há itens, mas houve erro (página ou pós-processador, ver ``erros``);
+        - ``partial``: há itens, mas houve erro (página, orçamento ou pós-processador);
         - ``ok_empty_verified``: zero itens, nenhum erro e ``total_anunciado == 0``;
         - ``ok_empty_filtered``: zero itens, nenhum erro, e os itens extraídos foram todos
           descartados por pós-processadores com ``Descartar`` (filtro da vertical, D59);
         - ``failed``: zero itens e houve erro, ou zero itens sem total 0 declarado (S2-5).
         """
+        if self.pulado is not None:
+            return self.pulado
         if self.itens:
             return "partial" if self.erros else "ok"
         if self.erros:

@@ -7,10 +7,21 @@ NOVO (não altera o de entrada) ou levanta ``Descartar(motivo)``. O engine conta
 Ordem (``POSPROCESSADORES``):
 
 1. ``definir_finalidade``: precisa vir antes de tudo que usa ``finalidade`` ou os preços.
-2. ``filtrar_finalidade`` e 3. ``filtrar_localizacao``: descartam cedo, antes do cálculo.
-4. ``calcular_total_mensal``: só para os itens que sobraram.
-5. ``mover_sem_coluna``: por último, porque os anteriores ainda leem ``categoria_id`` no nível
+2. ``conferir_coerencia`` (D88, camada 2): logo depois da finalidade e antes dos filtros da
+   busca, para que o item incoerente seja contado pelo defeito dele (``finalidade_conflitante``,
+   ``tipo_conflitante``), e não por um filtro que por acaso também o tiraria.
+3. ``filtrar_finalidade``, 4. ``filtrar_localizacao``, 5. ``filtrar_minimos`` e
+   6. ``filtrar_preco_e_tipo``: descartam cedo, antes do cálculo.
+7. ``calcular_total_mensal``: só para os itens que sobraram.
+8. ``mover_sem_coluna``: por último, porque os anteriores ainda leem ``categoria_id`` no nível
    de cima.
+
+Antes dos pós-processadores, a spec da fonte já tirou os itens com sinal conhecido de injeção
+(``extract.exclude``, D87, camada 1); ``conferir_coerencia`` é a rede de segurança para as
+injeções ainda sem regra.
+
+Os filtros leem os parâmetros de busca (``ContextoPos.params``): sem ``--url``, já validados por
+``ParamsImoveis`` (``params.py``, D77/D78); com ``--url``, como vieram (D54/D80).
 
 Nomes: os campos do item são os nomes das colunas de ``anuncio`` e ``oferta``
 (``docs/plano/07-dicionario-de-dados.md``, 4.4 e 4.5). Campo da spec sem coluna própria vai para
@@ -38,7 +49,15 @@ PosProcessador = Callable[[Item, ContextoPos], Item]
 _PACOTE = Path(__file__).parent
 
 # D32: listingCategoryId da OLX. Outras fontes declaram a própria regra (por enquanto só OLX).
-FINALIDADE_POR_CATEGORIA: Mapping[str, str] = {"1001": "venda", "1002": "aluguel"}
+# D92: 1100 (terrenos) é sempre venda. 1120 (comércio) é aluguel, mas fica sem mapeamento até
+# decisão nova: o item sai com a finalidade e os preços nulos, como categoria desconhecida.
+FINALIDADE_POR_CATEGORIA: Mapping[str, str] = {"1001": "venda", "1002": "aluguel", "1100": "venda"}
+
+# D88: categorias que só têm um tipo de imóvel; item de outro tipo é ``tipo_conflitante``.
+TIPO_UNICO_POR_CATEGORIA: Mapping[str, str] = {"1100": "terreno"}
+
+# D88: prefixo de finalidade no texto do tipo da fonte ("Venda - apartamento padrão").
+_PREFIXO_FINALIDADE = re.compile(r"^(venda|aluguel)\b")
 
 # D39: campos da spec sem coluna na ``oferta``; vão para ``atributos`` (``atributos_json``).
 CAMPOS_SEM_COLUNA: tuple[str, ...] = ("renovado_ha_s", "categoria_id")
@@ -92,6 +111,44 @@ def definir_finalidade(item: Item, ctx: ContextoPos) -> Item:
             "preco_aluguel_cent": preco if finalidade == "aluguel" else None,
         },
     )
+
+
+def prefixo_de_finalidade(tipo_bruto: Any) -> str | None:
+    """D88: ``venda`` ou ``aluguel`` se o texto do tipo começa com "Venda" ou "Aluguel".
+
+    A comparação ignora acento, caixa e espaços nas pontas (``normalizar_nome``) e exige a
+    palavra inteira. Sem prefixo (``"Terrenos"``, nulo), ``None``.
+    """
+    if tipo_bruto is None:
+        return None
+    m = _PREFIXO_FINALIDADE.match(normalizar_nome(str(tipo_bruto)))
+    return m.group(1) if m else None
+
+
+def conferir_coerencia(item: Item, ctx: ContextoPos) -> Item:
+    """D88 (camada 2): invariantes de coerência do item, depois de ``definir_finalidade``.
+
+    1. **Finalidade contra prefixo:** se ``atributos.tipo_imovel_bruto`` começa com "Venda" ou
+       "Aluguel" e isso diverge da finalidade definida pela categoria, ``finalidade_conflitante``.
+       Sem prefixo, ou sem finalidade (categoria sem mapeamento, como comércio na D92), não
+       confere. O prefixo só confere; quem define a finalidade continua sendo a categoria (D32).
+    2. **Tipo contra categoria:** numa categoria de um tipo só (``TIPO_UNICO_POR_CATEGORIA``,
+       1100 = terreno), item com ``atributos.tipo_imovel`` de outro tipo é ``tipo_conflitante``.
+       Item sem tipo não confere.
+
+    Não depende dos parâmetros: vale também com ``--url`` e sem filtros.
+    """
+    atributos = item.get("atributos") or {}
+    finalidade = item.get("finalidade")
+    prefixo = prefixo_de_finalidade(atributos.get("tipo_imovel_bruto"))
+    if finalidade is not None and prefixo is not None and prefixo != finalidade:
+        raise Descartar("finalidade_conflitante")
+    categoria = item.get("categoria_id")
+    unico = None if categoria is None else TIPO_UNICO_POR_CATEGORIA.get(str(categoria))
+    tipo = atributos.get("tipo_imovel")
+    if unico is not None and tipo is not None and tipo != unico:
+        raise Descartar("tipo_conflitante")
+    return dict(item)
 
 
 def calcular_total_mensal(item: Item, ctx: ContextoPos) -> Item:
@@ -162,6 +219,65 @@ def filtrar_localizacao(item: Item, ctx: ContextoPos) -> Item:
     return dict(item)
 
 
+#: D79: mínimos que a URL ainda não carrega, filtrados depois da extração.
+#: Parâmetro -> (atributo do item, sufixo do motivo de descarte).
+MINIMOS: Mapping[str, tuple[str, str]] = {
+    "quartos_min": ("quartos", "quartos"),
+    "area_min_m2": ("area_m2", "area"),
+    "vagas_min": ("vagas", "vagas"),
+}
+
+
+def filtrar_minimos(item: Item, ctx: ContextoPos) -> Item:
+    """D79: ``quartos_min``, ``area_min_m2`` e ``vagas_min`` como filtro depois da extração.
+
+    Compara com ``atributos.quartos``, ``atributos.area_m2`` e ``atributos.vagas`` (``>=``).
+    Como no filtro de cidade (D50), item sem o atributo (nulo ou ausente) é descartado quando o
+    mínimo correspondente existe: ``sem_<x>``; abaixo do mínimo: ``<x>_abaixo_do_minimo``.
+    """
+    atributos = item.get("atributos") or {}
+    for param, (atributo, nome) in MINIMOS.items():
+        minimo = ctx.params.get(param)
+        if minimo is None:
+            continue
+        valor = atributos.get(atributo)
+        if valor is None:
+            raise Descartar(f"sem_{nome}")
+        if float(valor) < float(minimo):
+            raise Descartar(f"{nome}_abaixo_do_minimo")
+    return dict(item)
+
+
+def filtrar_preco_e_tipo(item: Item, ctx: ContextoPos) -> Item:
+    """D85: faixa de preço e tipos também depois da extração.
+
+    Cobre a diferença de arredondamento de ``ps``/``pe`` (reais inteiros) e as runs com
+    ``--url``, em que a URL não carrega os parâmetros. O preço comparado é o da finalidade do
+    item (``preco_venda_cent`` ou ``preco_aluguel_cent``). Com faixa pedida, item sem preço é
+    descartado (``sem_preco``), como na D50; com tipos pedidos, item sem tipo é ``sem_tipo``.
+    """
+    mn = ctx.params.get("preco_min_cent")
+    mx = ctx.params.get("preco_max_cent")
+    if mn is not None or mx is not None:
+        preco = item.get("preco_venda_cent")
+        if preco is None:
+            preco = item.get("preco_aluguel_cent")
+        if preco is None:
+            raise Descartar("sem_preco")
+        if mn is not None and preco < mn:
+            raise Descartar("preco_abaixo_do_minimo")
+        if mx is not None and preco > mx:
+            raise Descartar("preco_acima_do_maximo")
+    tipos = ctx.params.get("tipos")
+    if tipos:
+        tipo = (item.get("atributos") or {}).get("tipo_imovel")
+        if tipo is None:
+            raise Descartar("sem_tipo")
+        if tipo not in tipos:
+            raise Descartar("tipo_diferente")
+    return dict(item)
+
+
 def mover_sem_coluna(item: Item, ctx: ContextoPos) -> Item:
     """D39: move os ``CAMPOS_SEM_COLUNA`` do nível de cima para o fim de ``atributos``.
 
@@ -177,8 +293,11 @@ def mover_sem_coluna(item: Item, ctx: ContextoPos) -> Item:
 
 POSPROCESSADORES: tuple[PosProcessador, ...] = (
     definir_finalidade,
+    conferir_coerencia,
     filtrar_finalidade,
     filtrar_localizacao,
+    filtrar_minimos,
+    filtrar_preco_e_tipo,
     calcular_total_mensal,
     mover_sem_coluna,
 )
