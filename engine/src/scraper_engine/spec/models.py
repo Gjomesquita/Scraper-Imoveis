@@ -146,7 +146,11 @@ class ExtractSpec(_SpecModel):
     - ``canonical_key`` (D90): chave do payload com a URL canônica da página servida; sem
       ela, nada é conferido;
     - ``page_index_key`` (D91): chave do payload com o índice da página servida; sem ela,
-      nada é conferido.
+      nada é conferido;
+    - ``expansion_key`` (D121 item 3): chave do payload que marca que a fonte completou a
+      página com resultados de fora do pedido (por exemplo, uma região ampliada); presente com
+      valor não vazio (nem nulo, falso, texto, lista ou objeto vazio), a página é aproveitada e
+      é a última da busca. Sem ela, nada é conferido.
     """
 
     type: Literal["rsc_json"]
@@ -157,6 +161,7 @@ class ExtractSpec(_SpecModel):
     page_size_key: str | None = None
     canonical_key: str | None = None
     page_index_key: str | None = None
+    expansion_key: str | None = None
 
 
 class RateLimitSpec(_SpecModel):
@@ -303,6 +308,11 @@ class SearchSpec(_SpecModel):
       dada no lugar de ``path``, com os mesmos marcadores, ``maps`` e regras; valores não
       listados seguem ``path``. No máximo um dos parâmetros de ``expand`` tem caminho próprio
       (D120 item 3);
+    - ``expand_objects``: parâmetros de ``expand`` cujos elementos são objetos (D121 item 2),
+      no formato ``{parametro_do_expand: [chaves]}``; cada elemento tem exatamente essas
+      chaves, que são somadas aos parâmetros daquela busca (sem produto entre elas). As chaves
+      são citadas em ``path`` no lugar do próprio parâmetro, que não vai para o caminho nem
+      tem caminho próprio;
     - ``query``: nome na URL -> ``QueryParamSpec``; valor ausente ou nulo não entra.
     """
 
@@ -311,6 +321,7 @@ class SearchSpec(_SpecModel):
     maps: dict[str, dict[str, str]] = Field(default_factory=dict)
     expand: str | list[str] | None = None
     expand_paths: dict[str, dict[str, list[str]]] = Field(default_factory=dict)
+    expand_objects: dict[str, list[str]] = Field(default_factory=dict)
     query: dict[str, QueryParamSpec] = Field(default_factory=dict)
 
     def nomes_expand(self) -> list[str]:
@@ -369,6 +380,43 @@ class SearchSpec(_SpecModel):
             resultado.append(caminho + "/" if interrompido else caminho)
         return resultado
 
+    def _valida_objetos(self, nomes: list[str], no_path: set[str]) -> None:
+        """D121 item 2: ``expand_objects`` só de parâmetros de ``expand``, com chaves citadas
+        em ``path``, sem repetir nem colidir com outro parâmetro de ``expand``; o próprio
+        parâmetro não vai para o caminho nem tem caminho próprio."""
+        fora = sorted(set(self.expand_objects) - set(nomes))
+        if fora:
+            raise ValueError(
+                f"expand_objects de parâmetros que não são de expand: {', '.join(fora)}"
+            )
+        citados = set(self.params_do_caminho())
+        for nome, chaves in self.expand_objects.items():
+            if not chaves:
+                raise ValueError(f"expand_objects.{nome}: lista de chaves vazia")
+            repetidas = sorted({c for c in chaves if chaves.count(c) > 1})
+            if repetidas:
+                raise ValueError(f"expand_objects.{nome}: chave repetida: {', '.join(repetidas)}")
+            colidem = sorted(set(chaves) & set(nomes))
+            if colidem:
+                raise ValueError(
+                    f"expand_objects.{nome}: chave com o nome de um parâmetro de expand: "
+                    f"{', '.join(colidem)}"
+                )
+            faltam = [c for c in chaves if c not in no_path]
+            if faltam:
+                raise ValueError(
+                    f"expand_objects.{nome}: chave que não aparece em path: {', '.join(faltam)}"
+                )
+            if nome in citados:
+                raise ValueError(
+                    f"expand_objects.{nome}: o parâmetro é lista de objetos e não vai para o "
+                    "caminho; cite as chaves dele"
+                )
+            if nome in self.expand_paths:
+                raise ValueError(
+                    f"expand_paths.{nome}: parâmetro de objetos não tem caminho próprio"
+                )
+
     @model_validator(mode="after")
     def _referencias(self) -> SearchSpec:
         no_caminho = set(self.params_do_caminho())
@@ -382,8 +430,9 @@ class SearchSpec(_SpecModel):
         if repetidos:
             raise ValueError(f"expand com parâmetro repetido: {', '.join(repetidos)}")
         no_path = {m for seg in self.path for m in MARCADOR.findall(seg)}
+        self._valida_objetos(nomes, no_path)
         for nome in nomes:
-            if nome not in no_path:
+            if nome not in no_path and nome not in self.expand_objects:
                 raise ValueError(f"expand {nome!r} não aparece em path")
         fora = sorted(set(self.expand_paths) - set(nomes))
         if fora:

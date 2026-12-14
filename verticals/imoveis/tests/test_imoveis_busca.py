@@ -1,5 +1,5 @@
-"""S5b na vertical de imóveis: URLs montadas pela spec da OLX (D78, D79, D80), filtros depois
-da extração sobre as fixtures (D79) e paginação da spec da OLX (D81, D82).
+"""S5b na vertical de imóveis: URLs montadas pela spec da OLX (D78, D79, D80, D121), filtros
+depois da extração sobre as fixtures (D79) e paginação da spec da OLX (D81, D82, D121).
 
 **Sem rede.** As URLs são só comparadas como texto. A paginação roda o ``Pipeline`` com o
 ``Guard`` real (espaçamento, orçamento, classificação) sobre um ``FakeFetcher`` que serve as
@@ -39,6 +39,7 @@ from scraper_engine import (
     load_spec,
     load_vertical,
     prepara_buscas,
+    requisicoes_previstas,
     valida_params,
 )
 from scraper_engine.fetch.guard import Guard
@@ -54,12 +55,12 @@ OLX = "https://www.olx.com.br/imoveis"
 T0 = 1_800_000_000.0
 
 
-#: Uma cidade por UF (D120 item 1): a UF é o que vai para a URL (D120 item 3).
+#: Uma cidade (D120 item 1): ela vai para a URL com a UF (D121 item 1).
 SP = [{"uf": "SP", "nome": "São Paulo"}]
 
 
 def buscas(params: dict[str, Any]) -> list[BuscaMontada]:
-    """Buscas pelo caminho do CLI: modelo da vertical, ``params_da_busca`` e spec (D120)."""
+    """Buscas pelo caminho do CLI: modelo da vertical, ``params_da_busca`` e spec (D121)."""
     return prepara_buscas(SPEC, params, scraper_imoveis.VERTICAL)[1]
 
 
@@ -73,9 +74,11 @@ def urls(**params: Any) -> list[str]:
 
 def test_spec_da_olx_declara_busca_paginacao_e_identidade() -> None:
     assert SPEC.search is not None
-    assert SPEC.search.nomes_expand() == ["tipos", "uf"]  # D120 item 3
+    assert SPEC.search.nomes_expand() == ["tipos", "locais"]  # D121 item 1
+    assert SPEC.search.expand_objects == {"locais": ["uf", "cidade"]}  # D121 item 2
     assert SPEC.pagination is not None
-    assert (SPEC.pagination.param, SPEC.pagination.start, SPEC.pagination.max_pages) == ("o", 1, 3)
+    # D121 item 4: 2 páginas por busca
+    assert (SPEC.pagination.param, SPEC.pagination.start, SPEC.pagination.max_pages) == ("o", 1, 2)
     assert SPEC.identity == "codigo_na_fonte"
 
 
@@ -87,30 +90,34 @@ def test_spec_da_olx_declara_o_orcamento_da_d120() -> None:
 
 
 def test_nomes_do_search_sao_campos_do_modelo_ou_do_hook() -> None:
-    """D78, D120 item 3: marcadores, mapas, expand e consulta usam os nomes do modelo de
-    parâmetros ou os que ``params_da_busca`` acrescenta (``uf``)."""
+    """D78, D121 itens 1 e 2: marcadores, mapas, expand e consulta usam os nomes do modelo de
+    parâmetros, o que ``params_da_busca`` acrescenta (``locais``) ou as chaves dos objetos de
+    ``locais`` (``uf`` e ``cidade``)."""
     assert SPEC.search is not None
     citados = set(SPEC.search.params_do_caminho()) | {q.param for q in SPEC.search.query.values()}
     citados |= set(SPEC.search.nomes_expand())
     validados = valida_params(ParamsImoveis, {"finalidade": "venda", "cidades": SP})
-    assert citados <= set(ParamsImoveis.model_fields) | set(params_da_busca(validados))
-    assert "uf" not in ParamsImoveis.model_fields
+    da_busca = params_da_busca(validados)
+    chaves = {k for local in da_busca["locais"] for k in local}
+    assert chaves == set(SPEC.search.expand_objects["locais"])
+    assert citados <= set(ParamsImoveis.model_fields) | set(da_busca) | chaves
+    assert not {"uf", "cidade", "locais"} & set(ParamsImoveis.model_fields)
 
 
-# ---------------------------------------------------------------- URLs (D78, D79, D80)
+# ---------------------------------------------------------------- URLs (D78, D79, D80, D121)
 
 
 @pytest.mark.parametrize(
     ("params", "esperadas"),
     [
-        ({"finalidade": "aluguel", "cidades": SP}, [f"{OLX}/aluguel/estado-sp"]),
+        ({"finalidade": "aluguel", "cidades": SP}, [f"{OLX}/aluguel/estado-sp/sao-paulo"]),
         (
             {"finalidade": "venda", "cidades": [{"uf": "rj", "nome": "Niterói"}]},
-            [f"{OLX}/venda/estado-rj"],
+            [f"{OLX}/venda/estado-rj/niteroi"],
         ),
         (
             {"finalidade": "venda", "cidades": SP, "tipos": ["apartamento"]},
-            [f"{OLX}/venda/apartamentos/estado-sp"],
+            [f"{OLX}/venda/apartamentos/estado-sp/sao-paulo"],
         ),
         (
             {
@@ -118,7 +125,10 @@ def test_nomes_do_search_sao_campos_do_modelo_ou_do_hook() -> None:
                 "cidades": [{"uf": "MG", "nome": "Uberaba"}],
                 "tipos": ["casa", "apartamento", "casa"],
             },
-            [f"{OLX}/aluguel/casas/estado-mg", f"{OLX}/aluguel/apartamentos/estado-mg"],
+            [
+                f"{OLX}/aluguel/casas/estado-mg/uberaba",
+                f"{OLX}/aluguel/apartamentos/estado-mg/uberaba",
+            ],
         ),
         (
             {
@@ -128,7 +138,7 @@ def test_nomes_do_search_sao_campos_do_modelo_ou_do_hook() -> None:
                 "preco_min_cent": 150000,
                 "preco_max_cent": 400000,
             },
-            [f"{OLX}/aluguel/apartamentos/estado-sp?ps=1500&pe=4000"],
+            [f"{OLX}/aluguel/apartamentos/estado-sp/sao-paulo?ps=1500&pe=4000"],
         ),
         (
             # centavos -> reais para fora da faixa: mínimo para baixo, máximo para cima
@@ -138,16 +148,16 @@ def test_nomes_do_search_sao_campos_do_modelo_ou_do_hook() -> None:
                 "preco_min_cent": 150099,
                 "preco_max_cent": 400001,
             },
-            [f"{OLX}/venda/estado-sp?ps=1500&pe=4001"],
+            [f"{OLX}/venda/estado-sp/sao-paulo?ps=1500&pe=4001"],
         ),
         (
             {"finalidade": "venda", "cidades": SP, "preco_max_cent": 0},
-            [f"{OLX}/venda/estado-sp?pe=0"],
+            [f"{OLX}/venda/estado-sp/sao-paulo?pe=0"],
         ),
         # D92 + D94: terreno tem caminho próprio, sem o segmento da finalidade.
         (
             {"finalidade": "venda", "cidades": SP, "tipos": ["terreno"]},
-            [f"{OLX}/terrenos/estado-sp"],
+            [f"{OLX}/terrenos/estado-sp/sao-paulo"],
         ),
         (
             {
@@ -156,15 +166,15 @@ def test_nomes_do_search_sao_campos_do_modelo_ou_do_hook() -> None:
                 "tipos": ["terreno"],
                 "preco_max_cent": 9_000_000,
             },
-            [f"{OLX}/terrenos/estado-rj?pe=90000"],
+            [f"{OLX}/terrenos/estado-rj/niteroi?pe=90000"],
         ),
         (
             # D80: uma busca por tipo, cada uma no seu caminho
             {"finalidade": "venda", "cidades": SP, "tipos": ["apartamento", "terreno", "casa"]},
             [
-                f"{OLX}/venda/apartamentos/estado-sp",
-                f"{OLX}/terrenos/estado-sp",
-                f"{OLX}/venda/casas/estado-sp",
+                f"{OLX}/venda/apartamentos/estado-sp/sao-paulo",
+                f"{OLX}/terrenos/estado-sp/sao-paulo",
+                f"{OLX}/venda/casas/estado-sp/sao-paulo",
             ],
         ),
         (
@@ -173,7 +183,7 @@ def test_nomes_do_search_sao_campos_do_modelo_ou_do_hook() -> None:
                 "cidades": [{"uf": "DF", "nome": "Brasília"}],
                 "preco_min_cent": 99,
             },
-            [f"{OLX}/venda/estado-df?ps=0"],
+            [f"{OLX}/venda/estado-df/brasilia?ps=0"],
         ),
     ],
 )
@@ -182,20 +192,21 @@ def test_urls_montadas(params: dict[str, Any], esperadas: list[str]) -> None:
 
 
 def test_filtros_depois_da_extracao_nao_entram_na_url() -> None:
-    """D79, D120: mais cidades da mesma UF, bairros, quartos, área e vagas não mudam a URL."""
+    """D79: bairros, quartos, área e vagas não mudam a URL."""
     base = {"finalidade": "aluguel", "cidades": SP, "tipos": ["apartamento"]}
     com_filtros = {
         **base,
-        "cidades": [*SP, {"uf": "SP", "nome": "Guarulhos"}],
         "bairros": ["Moema"],
         "quartos_min": 2,
         "area_min_m2": 50,
         "vagas_min": 1,
     }
-    assert urls(**com_filtros) == urls(**base) == [f"{OLX}/aluguel/apartamentos/estado-sp"]
+    assert (
+        urls(**com_filtros) == urls(**base) == [f"{OLX}/aluguel/apartamentos/estado-sp/sao-paulo"]
+    )
 
 
-#: Cidades de divisa em duas UFs; RJ aparece primeiro (D120 item 3: ordem da 1ª aparição).
+#: Cidades de divisa em duas UFs, na ordem dada (D121 item 1: uma busca por cidade).
 DUAS_UFS = [
     {"uf": "RJ", "nome": "Paraty"},
     {"uf": "SP", "nome": "Ubatuba"},
@@ -206,50 +217,98 @@ DUAS_UFS = [
 @pytest.mark.parametrize(
     ("params", "esperadas"),
     [
-        # Sem tipos: uma busca por UF distinta, na ordem da primeira aparição.
+        # Sem tipos: uma busca por cidade, na ordem dada, cada uma com a sua UF (sem produto
+        # entre UFs e cidades, D121 item 2).
         (
             {"finalidade": "aluguel", "cidades": DUAS_UFS},
-            [f"{OLX}/aluguel/estado-rj", f"{OLX}/aluguel/estado-sp"],
+            [
+                f"{OLX}/aluguel/estado-rj/paraty",
+                f"{OLX}/aluguel/estado-sp/ubatuba",
+                f"{OLX}/aluguel/estado-rj/angra-dos-reis",
+            ],
         ),
-        # Com tipos: o produto tipo x UF, o tipo por fora (D120 item 3), terreno no seu caminho.
+        # Com tipos: o produto tipo x cidade, o tipo por fora, terreno no seu caminho.
         (
             {
                 "finalidade": "venda",
-                "cidades": DUAS_UFS,
+                "cidades": DUAS_UFS[:2],
                 "tipos": ["apartamento", "terreno", "casa"],
                 "preco_max_cent": 50_000_000,
             },
             [
-                f"{OLX}/venda/apartamentos/estado-rj?pe=500000",
-                f"{OLX}/venda/apartamentos/estado-sp?pe=500000",
-                f"{OLX}/terrenos/estado-rj?pe=500000",
-                f"{OLX}/terrenos/estado-sp?pe=500000",
-                f"{OLX}/venda/casas/estado-rj?pe=500000",
-                f"{OLX}/venda/casas/estado-sp?pe=500000",
+                f"{OLX}/venda/apartamentos/estado-rj/paraty?pe=500000",
+                f"{OLX}/venda/apartamentos/estado-sp/ubatuba?pe=500000",
+                f"{OLX}/terrenos/estado-rj/paraty?pe=500000",
+                f"{OLX}/terrenos/estado-sp/ubatuba?pe=500000",
+                f"{OLX}/venda/casas/estado-rj/paraty?pe=500000",
+                f"{OLX}/venda/casas/estado-sp/ubatuba?pe=500000",
             ],
         ),
     ],
 )
-def test_cidades_em_duas_ufs_fazem_uma_busca_por_tipo_e_uf(
-    params: dict[str, Any], esperadas: list[str]
-) -> None:
+def test_uma_busca_por_tipo_e_cidade(params: dict[str, Any], esperadas: list[str]) -> None:
     assert urls(**params) == esperadas
 
 
+#: O primeiro monitoramento do autor: compra de casa e terreno até R$ 400 mil em 4 cidades de
+#: SP e MG (D121, Consequências: 8 buscas e até 16 requisições). Nomes como a pessoa digita.
+MONITORAMENTO_REAL = {
+    "finalidade": "venda",
+    "tipos": ["casa", "terreno"],
+    "cidades": [
+        {"uf": "SP", "nome": "sao bento do sapucai"},
+        {"uf": "SP", "nome": "Santo Antônio do Pinhal"},
+        {"uf": "MG", "nome": "PARAISÓPOLIS"},
+        {"uf": "mg", "nome": "Sapucaí-Mirim"},
+    ],
+    "preco_max_cent": 40_000_000,
+}
+CIDADES_REAIS = [
+    "estado-sp/sao-bento-do-sapucai",
+    "estado-sp/santo-antonio-do-pinhal",
+    "estado-mg/paraisopolis",
+    "estado-mg/sapucai-mirim",
+]
+
+
+def test_urls_do_monitoramento_real_do_autor() -> None:
+    """D121 item 1: casa e terreno nas 4 cidades, com ``pe=400000``; os caminhos são os da
+    verificação de 2026-12-12 (``docs/fontes/olx-imoveis.md``)."""
+    assert urls(**MONITORAMENTO_REAL) == [
+        *(f"{OLX}/venda/casas/{c}?pe=400000" for c in CIDADES_REAIS),
+        *(f"{OLX}/terrenos/{c}?pe=400000" for c in CIDADES_REAIS),
+    ]
+    sem_tipo = {**MONITORAMENTO_REAL, "tipos": []}
+    assert urls(**sem_tipo) == [f"{OLX}/venda/{c}?pe=400000" for c in CIDADES_REAIS]
+    # D121 item 4: 8 buscas x 2 páginas = 16, dentro do teto de 18 da spec.
+    assert requisicoes_previstas(SPEC, len(buscas(MONITORAMENTO_REAL))) == 16
+
+
+def test_monitoramento_real_guarda_os_nomes_oficiais() -> None:
+    """D121 item 5: os nomes saem da tabela do IBGE, com acento e caixa oficiais."""
+    validados = valida_params(ParamsImoveis, MONITORAMENTO_REAL)
+    assert validados["cidades"] == [
+        {"uf": "SP", "nome": "São Bento do Sapucaí"},
+        {"uf": "SP", "nome": "Santo Antônio do Pinhal"},
+        {"uf": "MG", "nome": "Paraisópolis"},
+        {"uf": "MG", "nome": "Sapucaí-Mirim"},
+    ]
+
+
 def test_hook_da_busca_nao_muda_os_parametros_validados() -> None:
-    """D120 item 3: ``uf`` só existe para montar a URL; os validados seguem sem ele."""
+    """D121 item 2: ``locais`` só existe para montar a URL; os validados seguem sem ele."""
     params = {"finalidade": "aluguel", "cidades": DUAS_UFS}
     validados, _ = prepara_buscas(SPEC, params, scraper_imoveis.VERTICAL)
     assert validados == valida_params(ParamsImoveis, params)
-    assert "uf" not in validados
+    assert "locais" not in validados
 
 
 def test_paginas_seguintes_levam_o() -> None:
     (busca,) = buscas({"finalidade": "aluguel", "cidades": SP, "preco_max_cent": 400000})
     assert [busca.url_da_pagina(n) for n in (1, 2, 3)] == [
-        f"{OLX}/aluguel/estado-sp?pe=4000",
-        f"{OLX}/aluguel/estado-sp?pe=4000&o=2",
-        f"{OLX}/aluguel/estado-sp?pe=4000&o=3",
+        f"{OLX}/aluguel/estado-sp/sao-paulo?pe=4000",
+        f"{OLX}/aluguel/estado-sp/sao-paulo?pe=4000&o=2",
+        f"{OLX}/aluguel/estado-sp/sao-paulo?pe=4000&o=3",
     ]
 
 
@@ -275,7 +334,7 @@ def test_todas_as_urls_estao_nos_guardas_da_spec() -> None:
     assert SPEC.pagination is not None
     todas = [
         b.url_da_pagina(n)
-        for uf in ("SP", "AC", "TO")
+        for uf, nome in (("SP", "São Paulo"), ("AC", "Rio Branco"), ("TO", "Palmas"))
         for finalidade, tipos in (
             ("venda", ["apartamento", "casa", "terreno"]),
             ("aluguel", ["apartamento", "casa"]),
@@ -285,7 +344,7 @@ def test_todas_as_urls_estao_nos_guardas_da_spec() -> None:
         for b in buscas(
             {
                 "finalidade": finalidade,
-                "cidades": [{"uf": uf, "nome": "X"}],
+                "cidades": [{"uf": uf, "nome": nome}],
                 "tipos": tipos,
                 "preco_max_cent": 1,
             }
@@ -423,14 +482,21 @@ def rodar_busca(
     paginas: dict[str, str],
     max_pages: int | None = None,
     cru: bool = False,
+    *,
+    montadas: list[BuscaMontada] | None = None,
+    filtra_cidades: bool = False,
 ) -> tuple[RunResult, FakeFetcher, RelogioFalso]:
     """``paginas``: URL -> caso de fixture. URL fora do mapa responde 404.
 
-    As buscas saem de ``params`` (com ``cidades``, D120); o ``Pipeline`` recebe os validados
-    sem ``cidades``: aqui o assunto é a paginação, e o filtro de cidade tem testes próprios.
+    As buscas saem de ``params`` (com ``cidades``, D121) ou de ``montadas``, quando dadas (as
+    fixtures do lote de 2026-12-10 são de buscas por UF, e o ``canonicalUrl`` delas só confere
+    com aquela URL, D90). Sem ``filtra_cidades``, o ``Pipeline`` recebe os validados sem
+    ``cidades``: o assunto é a paginação, e o filtro de cidade tem testes próprios.
     """
-    validados, montadas = prepara_buscas(SPEC, params, scraper_imoveis.VERTICAL)
-    sem_cidades = {k: v for k, v in validados.items() if k != "cidades"}
+    validados, de_params = prepara_buscas(SPEC, params, scraper_imoveis.VERTICAL)
+    if montadas is None:
+        montadas = de_params
+    sem_cidades = {k: v for k, v in validados.items() if filtra_cidades or k != "cidades"}
     corpos = {
         u: (FIXTURES / c / "page.html").read_bytes() if cru else servida(c, u)
         for u, c in paginas.items()
@@ -451,9 +517,16 @@ def rodar_busca(
     return res, fetcher, relogio
 
 
-ALUGUEL = f"{OLX}/aluguel/estado-sp"
-APTO = f"{OLX}/aluguel/apartamentos/estado-sp"
-CASA = f"{OLX}/aluguel/casas/estado-sp"
+ALUGUEL = f"{OLX}/aluguel/estado-sp/sao-paulo"
+APTO = f"{OLX}/aluguel/apartamentos/estado-sp/sao-paulo"
+CASA = f"{OLX}/aluguel/casas/estado-sp/sao-paulo"
+
+
+def busca_do_meta(caso: str) -> BuscaMontada:
+    """A busca que pediu a fixture do lote de 2026-12-10, pela URL do meta (busca por UF)."""
+    meta = json.loads((FIXTURES / caso / "page.meta.json").read_text(encoding="utf-8"))
+    url = "https://www.olx.com.br" + meta["parametros_busca"]["caminho"]
+    return BuscaMontada(url=url, pagination=SPEC.pagination)
 
 
 def test_sem_enchimento_o_guarda_de_min_bytes_recusa() -> None:
@@ -466,23 +539,20 @@ def test_sem_enchimento_o_guarda_de_min_bytes_recusa() -> None:
 
 
 def test_pagina_para_em_max_pages_com_total_grande() -> None:
-    """Página 1 declara 358130 anúncios (7163 páginas de 50): a busca para no teto (3, D81)."""
+    """Página 1 declara 358130 anúncios (7163 páginas de 50): a busca para no teto (2, D121
+    item 4) e a página 3 nunca é pedida."""
     paginas = {
         ALUGUEL: "aluguel_pagina_completa",
-        f"{ALUGUEL}?o=2": "venda_pagina_completa",
-        f"{ALUGUEL}?o=3": "preco_anterior",
-        f"{ALUGUEL}?o=4": "destaque",
+        f"{ALUGUEL}?o=2": "preco_anterior",
+        f"{ALUGUEL}?o=3": "destaque",
     }
     res, fetcher, relogio = rodar_busca({"finalidade": "aluguel", "cidades": SP}, paginas)
-    assert fetcher.calls == [ALUGUEL, f"{ALUGUEL}?o=2", f"{ALUGUEL}?o=3"]
+    assert fetcher.calls == [ALUGUEL, f"{ALUGUEL}?o=2"]
     assert (res.outcome, res.stop_reason) == ("ok", "max_pages")
     assert [b.como_dict()["stop_reason"] for b in res.buscas] == ["max_pages"]
-    # página 2 (venda, ids 161 a 210): as 50 caem no filtro de finalidade. Página 3
-    # (preco_anterior): 4 aluguéis e 4 vendas; a venda 9000000161 já veio na página 2 e é
-    # descartada como repetida (D82) antes do filtro; as outras 3 vendas caem no filtro.
-    assert res.descartados_por_motivo["pos:finalidade_diferente"] == 50 + 3
-    assert res.duplicados == 1
-    assert [pg.duplicados for pg in res.paginas] == [0, 0, 1]
+    # página 2 (preco_anterior): 4 aluguéis e 4 vendas; as 4 vendas caem no filtro.
+    assert res.descartados_por_motivo["pos:finalidade_diferente"] == 4
+    assert res.duplicados == 0
     ids = [i["codigo_na_fonte"] for i in res.itens]
     assert len(ids) == len(set(ids)) == 50 + 4
     assert all(i["finalidade"] == "aluguel" for i in res.itens)
@@ -569,12 +639,14 @@ def test_spec_da_olx_declara_exclusao_canonico_e_indice() -> None:
 
 def test_busca_de_aluguel_nao_traz_os_lancamentos_injetados() -> None:
     """D87: na página real com os 7 injetados, a busca devolve só os 43 aluguéis."""
+    busca = busca_do_meta("lancamento_injetado_aluguel")
     res, fetcher, _ = rodar_busca(
         {"finalidade": "aluguel", "cidades": SP, "tipos": ["apartamento"]},
-        {APTO: "lancamento_injetado_aluguel"},
+        {busca.url: "lancamento_injetado_aluguel"},
         max_pages=1,
+        montadas=[busca],
     )
-    assert fetcher.calls == [APTO]  # canonicalUrl e pageIndex coerentes com o pedido
+    assert fetcher.calls == [busca.url]  # canonicalUrl e pageIndex coerentes com o pedido
     assert (res.outcome, res.erros, res.avisos) == ("ok", [], {})
     assert res.descartados_por_motivo == {"sem:listId": 7, "exclude:lancamento_injetado": 7}
     assert len(res.itens) == 43
@@ -596,11 +668,13 @@ def test_pagina_de_outra_busca_e_unexpected_redirect() -> None:
 
 def test_teto_de_pagina_encerra_a_busca_sem_aproveitar_a_pagina() -> None:
     """D91: a página 2 servida com ``pageIndex`` 100 encerra a busca, sem erro."""
+    por_uf = f"{OLX}/aluguel/estado-sp"  # a busca do meta de teto_de_pagina (canonicalUrl, D90)
     res, fetcher, _ = rodar_busca(
         {"finalidade": "aluguel", "cidades": SP},
-        {ALUGUEL: "aluguel_pagina_completa", f"{ALUGUEL}?o=2": "teto_de_pagina"},
+        {por_uf: "aluguel_pagina_completa", f"{por_uf}?o=2": "teto_de_pagina"},
+        montadas=[BuscaMontada(url=por_uf, pagination=SPEC.pagination)],
     )
-    assert fetcher.calls == [ALUGUEL, f"{ALUGUEL}?o=2"]
+    assert fetcher.calls == [por_uf, f"{por_uf}?o=2"]
     assert res.avisos == {"pagina_diferente_da_pedida": 1}
     assert (res.outcome, res.stop_reason, res.erros) == ("ok", "completed", [])
     assert len(res.itens) == 50  # só os da página 1
@@ -609,22 +683,101 @@ def test_teto_de_pagina_encerra_a_busca_sem_aproveitar_a_pagina() -> None:
 def test_spec_da_olx_da_caminho_proprio_so_ao_terreno() -> None:
     """D94: só terreno tem caminho próprio; os demais tipos seguem ``path``."""
     assert SPEC.search is not None
-    assert SPEC.search.caminhos_alternativos() == {"terreno": ["terrenos", "estado-{uf}"]}
+    assert SPEC.search.caminhos_alternativos() == {
+        "terreno": ["terrenos", "estado-{uf}", "{cidade}"]
+    }
     assert "terreno" not in SPEC.search.maps["tipos"]
 
 
 def test_busca_de_terreno_por_params_sai_como_venda() -> None:
-    """D92 + D94: a busca de terreno monta /imoveis/terrenos/estado-sp e os itens saem como
-    venda; o canonicalUrl da página confere com o caminho pedido (D90)."""
-    url = f"{OLX}/terrenos/estado-sp"
+    """D92 + D94: a busca de terreno monta /imoveis/terrenos/estado-sp/sao-paulo e os itens
+    saem como venda; a fixture (busca por UF) roda na URL do meta, e o canonicalUrl dela
+    confere com o caminho pedido (D90)."""
+    params = {"finalidade": "venda", "cidades": SP, "tipos": ["terreno"]}
+    assert urls(**params) == [f"{OLX}/terrenos/estado-sp/sao-paulo"]
+    busca = busca_do_meta("terrenos_pagina_completa")
     res, fetcher, _ = rodar_busca(
-        {"finalidade": "venda", "cidades": SP, "tipos": ["terreno"]},
-        {url: "terrenos_pagina_completa"},
-        max_pages=1,
+        params, {busca.url: "terrenos_pagina_completa"}, max_pages=1, montadas=[busca]
     )
-    assert fetcher.calls == [url]
+    assert fetcher.calls == [busca.url]
     assert (res.outcome, res.erros) == ("ok", [])
     assert len(res.itens) == 43
     assert {(i["finalidade"], i["atributos"]["tipo_imovel"]) for i in res.itens} == {
         ("venda", "terreno")
     }
+
+
+# ---------------------------------------------------------------- verificação de 2026-12-12 (D121)
+
+PARAISOPOLIS = f"{OLX}/venda/casas/estado-mg/paraisopolis"
+SAO_BENTO = f"{OLX}/venda/casas/estado-sp/sao-bento-do-sapucai"
+
+
+def test_spec_da_olx_declara_a_marca_de_expansao() -> None:
+    """D121 item 3: a chave do payload que marca a expansão da região."""
+    assert SPEC.extract.expansion_key == "expansionLoc"
+
+
+def test_pagina_com_expansao_e_a_ultima_da_busca() -> None:
+    """D121 item 3: a página 1 de Paraisópolis traz ``expansionLoc`` (22 itens da cidade e 28
+    de cidades próximas): a página 2 não é pedida e os itens de outras cidades saem pelo filtro
+    de cidade (D120 item 2)."""
+    res, fetcher, _ = rodar_busca(
+        {
+            "finalidade": "venda",
+            "tipos": ["casa"],
+            "cidades": [{"uf": "MG", "nome": "Paraisópolis"}],
+        },
+        {PARAISOPOLIS: "cidade_com_expansao", f"{PARAISOPOLIS}?o=2": "cidade_sem_expansao"},
+        filtra_cidades=True,
+    )
+    assert fetcher.calls == [PARAISOPOLIS]
+    assert (res.outcome, res.stop_reason, res.erros) == ("ok", "completed", [])
+    assert [b.como_dict()["stop_reason"] for b in res.buscas] == ["completed"]
+    assert res.descartados_por_motivo["pos:cidade_diferente"] == 28
+    assert res.itens
+    assert {(i["uf"], i["cidade"]) for i in res.itens} == {("MG", "Paraisópolis")}
+
+
+def test_pagina_sem_expansao_segue_para_a_pagina_2() -> None:
+    """Contraste (D121 itens 3 e 4): sem a marca, a busca de São Bento do Sapucaí (105
+    anúncios) pede a página 2 e para no teto de 2 páginas."""
+    res, fetcher, _ = rodar_busca(
+        {
+            "finalidade": "venda",
+            "tipos": ["casa"],
+            "cidades": [{"uf": "SP", "nome": "São Bento do Sapucaí"}],
+        },
+        {SAO_BENTO: "cidade_sem_expansao", f"{SAO_BENTO}?o=2": "slot_sem_listid"},
+        filtra_cidades=True,
+    )
+    assert fetcher.calls == [SAO_BENTO, f"{SAO_BENTO}?o=2"]
+    assert res.stop_reason == "max_pages"
+    assert {(i["uf"], i["cidade"]) for i in res.itens} == {("SP", "São Bento do Sapucaí")}
+
+
+def test_cidade_redirecionada_descarta_a_busca_e_o_erro_cita_a_url() -> None:
+    """D121 item 6, D90: a OLX não reconhece a cidade e serve a categoria no Brasil inteiro
+    (aqui, a fixture do fallback com ``canonicalUrl`` ``/imoveis/aluguel``). A busca dessa
+    cidade é descartada, o erro cita a URL pedida (que traz a cidade) e a execução é parcial;
+    a busca da outra cidade segue."""
+    res, fetcher, _ = rodar_busca(
+        {
+            "finalidade": "venda",
+            "tipos": ["casa"],
+            "cidades": [
+                {"uf": "MG", "nome": "Paraisópolis"},
+                {"uf": "SP", "nome": "São Bento do Sapucaí"},
+            ],
+        },
+        {PARAISOPOLIS: "fallback_slug_inexistente", SAO_BENTO: "cidade_sem_expansao"},
+        max_pages=1,
+        filtra_cidades=True,
+    )
+    assert fetcher.calls == [PARAISOPOLIS, SAO_BENTO]
+    assert [p.tipo for p in res.paginas] == ["unexpected_redirect", "ok"]
+    assert (res.outcome, res.stop_reason) == ("partial", "error")
+    assert len(res.erros) == 1
+    assert res.erros[0].startswith(f"{PARAISOPOLIS}: ")
+    assert "/imoveis/aluguel" in res.erros[0]
+    assert {i["cidade"] for i in res.itens} == {"São Bento do Sapucaí"}

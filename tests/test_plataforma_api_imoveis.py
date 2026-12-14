@@ -8,11 +8,16 @@ restringe o servidor recusa. Sem rede: nada roda (a busca avulsa usa um agendado
 falsa).
 
 D120 item 5: parâmetros cujas buscas x páginas passam de ``max_requests_per_run`` da spec da
-OLX (18, 3 páginas por busca) são recusados com 422 ao criar, ao alterar e na busca avulsa.
+OLX (18; uma busca por cidade e tipo com 2 páginas, D121 item 4) são recusados com 422 ao
+criar, ao alterar e na busca avulsa.
+
+D121 item 5: a cidade que não existe naquela UF na tabela do IBGE é recusada com 422 (a
+mensagem cita a cidade e a UF), e a gravada leva o nome oficial da tabela.
 """
 
 from __future__ import annotations
 
+import json
 import sqlite3
 from collections.abc import Callable, Iterator, Mapping
 from datetime import UTC, datetime
@@ -22,7 +27,7 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 from scraper_imoveis import ParamsImoveis
-from scraper_imoveis.params import TIPOS_ACEITOS, UFS
+from scraper_imoveis.params import ARQUIVO_MUNICIPIOS, TIPOS_ACEITOS, UFS
 from scraper_platform.agendador import Agendador
 from scraper_platform.api import Recursos, create_app
 from scraper_platform.catalogo_motor import sincronizar_catalogo_da_vertical
@@ -33,6 +38,10 @@ T0 = datetime(2026, 12, 7, 12, 0, 0, tzinfo=UTC)
 TOKEN = "i" * 40
 #: Uma cidade (D120 item 1).
 SP = [{"uf": "SP", "nome": "Santos"}]
+#: Os municípios da tabela da vertical (nome, UF), na ordem do arquivo (D121 item 5).
+MUNICIPIOS: list[tuple[str, str]] = [
+    (nome, uf) for nome, uf in json.loads(ARQUIVO_MUNICIPIOS.read_text(encoding="utf-8"))
+]
 
 
 @pytest.fixture
@@ -156,10 +165,10 @@ def test_opcoes_das_dicas_batem_com_a_validacao(cliente: TestClient) -> None:
     """Cada combinação que o formulário oferece passa; a que ``so_com`` restringe é 422."""
     props = cliente.get("/verticais/imoveis/schema").json()["properties"]
     assert len(UFS) == 27
+    primeira = {uf: nome for nome, uf in reversed(MUNICIPIOS)}  # a 1ª cidade de cada UF
     for uf in sorted(UFS):
-        assert _cria(cliente, {"finalidade": "aluguel", "cidades": [{"uf": uf, "nome": "X"}]}) == (
-            201
-        ), uf
+        cidades = [{"uf": uf, "nome": primeira[uf]}]
+        assert _cria(cliente, {"finalidade": "aluguel", "cidades": cidades}) == 201, uf
     for finalidade in _valores(props["finalidade"]):
         for opcao in props["tipos"]["x-ui"]["opcoes"]:
             parametros = {"finalidade": finalidade, "cidades": SP, "tipos": [opcao["valor"]]}
@@ -167,39 +176,74 @@ def test_opcoes_das_dicas_batem_com_a_validacao(cliente: TestClient) -> None:
             assert _cria(cliente, parametros) == (201 if vale else 422), parametros
 
 
+# ---------------------------------------------------------------- tabela do IBGE (D121 item 5)
+
+
+@pytest.mark.parametrize(
+    ("cidade", "uf"),
+    [("Cidade Inexistente", "SP"), ("Paraty", "SP"), ("Sapucai Mirim", "MG")],
+)
+def test_cidade_fora_da_tabela_do_ibge_e_422(cliente: TestClient, cidade: str, uf: str) -> None:
+    """A recusa cita a cidade e a UF; nada é gravado."""
+    corpo = {"vertical": "imoveis", "titulo": "Busca", "frequencia_min": 60}
+    parametros = {"finalidade": "venda", "cidades": [*SP, {"uf": uf, "nome": cidade}]}
+    r = cliente.post("/monitoramentos", json={**corpo, "parametros": parametros})
+    assert r.status_code == 422, r.text
+    assert f"{cidade!r} não existe em {uf}" in r.json()["detail"]
+    assert cliente.get("/monitoramentos").json() == []
+
+
+def test_cidade_e_gravada_com_o_nome_oficial(cliente: TestClient) -> None:
+    corpo = {"vertical": "imoveis", "titulo": "Busca", "frequencia_min": 60}
+    digitadas = [{"uf": "sp", "nome": "sao bento do sapucai"}, {"uf": "MG", "nome": "PARAISOPOLIS"}]
+    oficiais = [{"uf": "SP", "nome": "São Bento do Sapucaí"}, {"uf": "MG", "nome": "Paraisópolis"}]
+    r = cliente.post(
+        "/monitoramentos",
+        json={**corpo, "parametros": {"finalidade": "venda", "cidades": digitadas}},
+    )
+    assert r.status_code == 201, r.text
+    assert r.json()["parametros"]["cidades"] == oficiais
+    mon = cliente.get(f"/monitoramentos/{r.json()['id']}").json()
+    assert mon["parametros"]["cidades"] == oficiais
+    alterado = cliente.patch(
+        f"/monitoramentos/{mon['id']}",
+        json={
+            "parametros": {
+                "finalidade": "venda",
+                "cidades": [{"uf": "mg", "nome": "sapucaí-mirim"}],
+            }
+        },
+    )
+    assert alterado.status_code == 200, alterado.text
+    assert alterado.json()["parametros"]["cidades"] == [{"uf": "MG", "nome": "Sapucaí-Mirim"}]
+
+
 # ---------------------------------------------------------------- orçamento por execução (D120)
 
 
-def _cidades(*ufs: str) -> list[dict[str, str]]:
-    return [{"uf": uf, "nome": f"Cidade {uf}"} for uf in ufs]
+def _cidades(n: int) -> list[dict[str, str]]:
+    """As ``n`` primeiras cidades de SP da tabela (D121 item 5: precisam existir)."""
+    return [{"uf": uf, "nome": nome} for nome, uf in MUNICIPIOS if uf == "SP"][:n]
 
 
 TRES_TIPOS = ["apartamento", "casa", "terreno"]
+CASA_E_TERRENO = ["casa", "terreno"]
 
-#: (parâmetros, cabe): buscas x 3 páginas contra o teto de 18 da spec da OLX (D120 item 4).
+#: (parâmetros, cabe): uma busca por cidade e tipo, 2 páginas cada (D121 itens 1 e 4), contra
+#: o teto de 18 da spec da OLX (D120 item 4): cabem até 9 combinações de cidade e tipo.
 ORCAMENTO = [
-    ({"finalidade": "venda", "cidades": _cidades("SP"), "tipos": TRES_TIPOS}, True),  # 9
-    ({"finalidade": "venda", "cidades": _cidades("SP", "RJ"), "tipos": TRES_TIPOS}, True),  # 18
-    (
-        {
-            "finalidade": "venda",
-            "cidades": _cidades("SP", "RJ", "MG"),
-            "tipos": ["casa", "terreno"],
-        },
-        True,
-    ),  # 18
-    ({"finalidade": "aluguel", "cidades": _cidades(*sorted(UFS)[:6])}, True),  # 6 UFs x 3 = 18
-    ({"finalidade": "aluguel", "cidades": _cidades(*sorted(UFS)[:7])}, False),  # 21
-    (
-        {"finalidade": "venda", "cidades": _cidades("SP", "RJ", "MG"), "tipos": TRES_TIPOS},
-        False,
-    ),  # 27
+    ({"finalidade": "venda", "cidades": _cidades(4), "tipos": CASA_E_TERRENO}, True),  # 8 x 2
+    ({"finalidade": "venda", "cidades": _cidades(3), "tipos": TRES_TIPOS}, True),  # 9 x 2 = 18
+    ({"finalidade": "aluguel", "cidades": _cidades(9)}, True),  # 9 x 2 = 18
+    ({"finalidade": "aluguel", "cidades": _cidades(10)}, False),  # 10 x 2 = 20
+    ({"finalidade": "venda", "cidades": _cidades(5), "tipos": CASA_E_TERRENO}, False),  # 20
+    ({"finalidade": "venda", "cidades": _cidades(4), "tipos": TRES_TIPOS}, False),  # 24
 ]
 
 
 def _recusa_por_orcamento(r: Any) -> None:
     assert r.status_code == 422, r.text
-    assert "D120" in r.json()["detail"]
+    assert "D121" in r.json()["detail"]
     assert "mais de um monitoramento" in r.json()["detail"]
 
 

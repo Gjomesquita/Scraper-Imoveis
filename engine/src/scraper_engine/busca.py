@@ -37,6 +37,20 @@ o caminho dele não cita ``{formatos}``).
 na ordem dada. Com ``expand: [formatos, regiao]``, ``"formatos": ["brochura", "digital"]`` e
 ``"regiao": ["sul", "norte"]`` saem quatro buscas: brochura/sul, brochura/norte, digital/sul e
 digital/norte. No máximo um dos parâmetros de ``expand`` tem caminho próprio.
+
+Um parâmetro de ``expand`` pode ser uma lista de objetos (D121 item 2), declarado em
+``expand_objects`` com as chaves de cada objeto. As chaves de cada elemento são somadas aos
+parâmetros daquela busca, juntas (sem produto entre elas)::
+
+    search:
+      path: ["{secao}", "{formatos}", "regiao-{regiao}", "{loja}"]
+      expand: [formatos, pontos]
+      expand_objects:
+        pontos: [regiao, loja]
+
+Com ``"formatos": ["brochura"]`` e ``"pontos": [{"regiao": "sul", "loja": "centro"},
+{"regiao": "norte", "loja": "porto"}]`` saem duas buscas: ``.../brochura/regiao-sul/centro`` e
+``.../brochura/regiao-norte/porto`` (nunca sul/porto nem norte/centro).
 """
 
 from __future__ import annotations
@@ -132,15 +146,31 @@ def _segmento(
     return "".join(partes).strip("/")
 
 
+def _confere_objeto(nome: str, valor: Any, chaves: Sequence[str]) -> None:
+    """D121 item 2: o elemento de um parâmetro de ``expand_objects`` tem exatamente ``chaves``."""
+    if not isinstance(valor, Mapping):
+        raise ParamsError(
+            f"parâmetro {nome!r}: cada elemento deve ser um objeto, recebeu {valor!r}"
+        )
+    if set(valor) != set(chaves):
+        esperadas = ", ".join(chaves)
+        recebidas = ", ".join(sorted(str(k) for k in valor))
+        raise ParamsError(
+            f"parâmetro {nome!r}: objeto com as chaves {recebidas}, esperado {esperadas}"
+        )
+
+
 def monta_buscas(spec: SourceSpec, params: Mapping[str, Any]) -> list[BuscaMontada]:
     """Monta as buscas da run a partir de ``params`` já validados (D78, D80).
 
     Uma busca por elemento do parâmetro de ``search.expand``; com uma lista de parâmetros, uma
     por combinação, no produto das listas na ordem dada (D120 item 3), sem repetir elemento.
     Parâmetro de ``expand`` ausente ou com lista vazia não multiplica. O elemento com entrada
-    em ``search.expand_paths`` usa aquele caminho (D94). Erros (valor sem caminho, lista fora
-    de ``expand``, conversão impossível) levantam ``ParamsError``. A spec sem ``search`` também
-    é ``ParamsError``.
+    em ``search.expand_paths`` usa aquele caminho (D94). O elemento de um parâmetro de
+    ``search.expand_objects`` é um objeto com exatamente as chaves declaradas, somadas aos
+    parâmetros daquela busca (D121 item 2). Erros (valor sem caminho, lista fora de
+    ``expand``, objeto com outras chaves, conversão impossível) levantam ``ParamsError``. A
+    spec sem ``search`` também é ``ParamsError``.
     """
     search = spec.search
     if search is None:
@@ -157,7 +187,13 @@ def monta_buscas(spec: SourceSpec, params: Mapping[str, Any]) -> list[BuscaMonta
         for v in lista:
             if v not in vistos:
                 vistos.append(v)
-        variantes = [{**anterior, nome: v} for anterior in variantes for v in vistos]
+        chaves = search.expand_objects.get(nome)
+        if chaves is None:
+            variantes = [{**anterior, nome: v} for anterior in variantes for v in vistos]
+            continue
+        for v in vistos:
+            _confere_objeto(nome, v, chaves)
+        variantes = [{**anterior, nome: v, **v} for anterior in variantes for v in vistos]
     com_caminho = search.param_com_caminho()
     buscas: list[BuscaMontada] = []
     for valores in variantes:

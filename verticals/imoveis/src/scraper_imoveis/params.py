@@ -7,13 +7,15 @@ exclude_none=True)``) alimenta o ``search`` da spec e os pós-processadores
 spec; os termos da fonte (``imoveis/venda``, ``estado-sp``, ``ps``, ``pe``, ``o``) ficam só na
 spec (D78).
 
-Na S5b (D79) a URL leva finalidade, tipo (apartamento e casa), UF e faixa de preço; ``bairros``,
+A URL leva finalidade, tipo (D79), cidade com a UF (D121 item 1) e faixa de preço; ``bairros``,
 ``quartos_min``, ``area_min_m2`` e ``vagas_min`` são filtros depois da extração
 (``postprocess.py``). ``cidades`` (D120 item 1) é a lista obrigatória de municípios, cada um com
-a sua UF, de qualquer UF: as UFs distintas vão para a URL (uma busca por tipo e UF,
-``params_da_busca``, D120 item 3) e o par (UF, cidade) é filtrado depois da extração (D120
-item 2). Pedir ``comercial`` é erro de uso (D79, D92) e ``outro`` também (D85). ``terreno`` é
-aceito só com ``finalidade: venda`` (D92: terreno é sempre venda).
+a sua UF, de qualquer UF: cada cidade vai para a URL (uma busca por tipo e cidade,
+``params_da_busca``, D121 item 1) e o par (UF, cidade) também é filtrado depois da extração,
+como garantia (D120 item 2). A cidade precisa existir naquela UF na tabela de municípios do IBGE
+e é guardada com o nome oficial da tabela (D121 item 5). Pedir ``comercial`` é erro de uso
+(D79, D92) e ``outro`` também (D85). ``terreno`` é aceito só com ``finalidade: venda`` (D92:
+terreno é sempre venda).
 
 Dicas de interface (D114 item 3)
 --------------------------------
@@ -49,8 +51,12 @@ Exemplo (propriedade ``tipos``)::
 
 from __future__ import annotations
 
+import json
 import re
+import unicodedata
 from collections.abc import Mapping
+from functools import cache
+from pathlib import Path
 from typing import Annotated, Any, Literal
 
 from pydantic import (
@@ -134,8 +140,42 @@ def _valida_uf(valor: object) -> object:
     return uf
 
 
+#: Cópia da tabela de municípios do front (``web/src/geo/dados/municipios.json``), só nome e UF
+#: (D121 item 5); um teste garante que as duas continuam iguais.
+ARQUIVO_MUNICIPIOS = Path(__file__).with_name("dados") / "municipios.json"
+
+
+@cache
+def municipios() -> dict[tuple[str, str], str]:
+    """(UF, nome normalizado) -> nome oficial, da tabela de municípios do IBGE (D121 item 5)."""
+    linhas = json.loads(ARQUIVO_MUNICIPIOS.read_text(encoding="utf-8"))
+    return {(str(uf), normalizar_nome(str(nome))): str(nome) for nome, uf in linhas}
+
+
+def nome_oficial(uf: str, nome: str) -> str | None:
+    """Nome oficial do município ``nome`` na ``uf`` (comparação pelo nome normalizado,
+    ``normalizar_nome``); ``None`` se ele não existe naquela UF na tabela (D121 item 5)."""
+    return municipios().get((uf, normalizar_nome(nome)))
+
+
+def trecho_da_cidade(nome: str) -> str:
+    """Trecho da cidade na URL (D121 item 1): sem acento, minúsculas, o que não for letra ou
+    dígito vira hífen, sem hífens repetidos nem nas pontas.
+
+    ``"São Bento do Sapucaí"`` -> ``"sao-bento-do-sapucai"``; ``"Olho d'Água"`` ->
+    ``"olho-d-agua"``.
+    """
+    decomposto = unicodedata.normalize("NFKD", nome)
+    sem_acento = "".join(c for c in decomposto if not unicodedata.combining(c))
+    return re.sub(r"[^a-z0-9]+", "-", sem_acento.lower()).strip("-")
+
+
 class Cidade(BaseModel):
-    """Um município da busca com a sua UF (D120 item 1). Chaves desconhecidas são erro."""
+    """Um município da busca com a sua UF (D120 item 1). Chaves desconhecidas são erro.
+
+    O nome tem de existir naquela UF na tabela de municípios do IBGE (comparação pelo nome
+    normalizado) e é trocado pelo nome oficial da tabela (D121 item 5).
+    """
 
     model_config = ConfigDict(extra="forbid", title="Cidade")
 
@@ -146,6 +186,16 @@ class Cidade(BaseModel):
     @classmethod
     def _uf_duas_letras(cls, valor: object) -> object:
         return _valida_uf(valor)
+
+    @model_validator(mode="after")
+    def _municipio_do_ibge(self) -> Cidade:
+        oficial = nome_oficial(self.uf, self.nome)
+        if oficial is None:
+            raise ValueError(
+                f"cidade {self.nome!r} não existe em {self.uf} na tabela de municípios do IBGE"
+            )
+        self.nome = oficial
+        return self
 
 
 class ParamsImoveis(BaseModel):
@@ -228,10 +278,14 @@ class ParamsImoveis(BaseModel):
 
 
 def params_da_busca(params: Mapping[str, Any]) -> dict[str, Any]:
-    """Parâmetros validados -> parâmetros das URLs (D120 item 3, ``params_da_busca``).
+    """Parâmetros validados -> parâmetros das URLs (D120 item 3, D121 itens 1 e 2).
 
-    Acrescenta ``uf``: a lista das UFs distintas de ``cidades``, na ordem da primeira aparição.
-    A spec da OLX faz uma busca por tipo e UF (``expand: [tipos, uf]``).
+    Acrescenta ``locais``: um objeto ``{"uf", "cidade"}`` por cidade de ``cidades``, na ordem
+    dada, com a UF como está e o trecho da cidade na URL (``trecho_da_cidade``). A spec da OLX
+    faz uma busca por tipo e cidade (``expand: [tipos, locais]``, ``expand_objects``).
     """
-    ufs = list(dict.fromkeys(str(c["uf"]) for c in params.get("cidades", [])))
-    return {**params, "uf": ufs}
+    locais = [
+        {"uf": str(c["uf"]), "cidade": trecho_da_cidade(str(c["nome"]))}
+        for c in params.get("cidades", [])
+    ]
+    return {**params, "locais": locais}

@@ -65,11 +65,27 @@ O meta registra a URL pedida (`parametros_busca`), `pagina_pedida`, `caminho_can
 Os ids continuam a tabela do primeiro lote. As outras quatro páginas do lote (filtro de preço
 nas páginas 1 e 2, venda de casas no RJ e `ps=25000&pe=26000`) só entram na tabela de ids.
 
+### Lote da verificação de 2026-12-12 (nível cidade, D121)
+
+Páginas inteiras (50 itens e 7 slots cada) da busca por cidade na URL
+(`docs/fontes/olx-imoveis.md`, seção "Verificação de 2026-12-12"), com `canonicalUrl` como no
+lote anterior. A marca de expansão da região (`expansionLoc`) fica só com `index`. O meta traz
+também `indice_expansao` (nulo sem a marca) e `itens_da_cidade_pedida`.
+
+| Pasta | URL pedida | O que testa |
+| --- | --- | --- |
+| `cidade_com_expansao` | `/imoveis/venda/casas/estado-mg/paraisopolis` | `expansionLoc` com `index` 22: 22 itens da cidade e 28 de cidades próximas; a página é a última da busca (D121 item 3) e os de fora saem pelo filtro de cidade |
+| `cidade_sem_expansao` | `/imoveis/venda/casas/estado-sp/sao-bento-do-sapucai` | Contraste: cidade pequena sem a marca (50 itens da cidade, `totalOfAds` 105); a paginação segue |
+
+As outras três páginas com payload (Guarulhos, Santo Antônio do Pinhal e Sapucaí-Mirim) só
+entram na tabela de ids; a 6ª (308) não tem payload.
+
 ## Como regerar
 
-Exige os HTML brutos locais (`docs/plano/poc1/fixtures`, `docs/plano/poc3/fixtures` e
-`../raw/live-2026-12-10`, com os `run*.err` de onde sai a URL pedida, todos ignorados pelo git).
-O lote das PoCs é processado antes do lote ao vivo, então as fixtures dele não mudam. Na raiz
+Exige os HTML brutos locais (`docs/plano/poc1/fixtures`, `docs/plano/poc3/fixtures`,
+`../raw/live-2026-12-10`, com os `run*.err` de onde sai a URL pedida, e
+`../raw/live-2026-12-12-cidade`, com o `relatorio.jsonl`, todos ignorados pelo git). Os lotes são
+processados em ordem (PoCs, 2026-12-10, 2026-12-12), então as fixtures dos anteriores não mudam. Na raiz
 do repositório:
 
 ```

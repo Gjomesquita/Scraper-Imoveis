@@ -9,8 +9,8 @@ Para TODA fixture em ``verticals/imoveis/tests/fixtures/olx`` falha se:
 5. faltar o ``.meta.json``.
 
 Há também testes do próprio detector (injetam uma violação em ``tmp_path`` e exigem falha),
-do determinismo do redutor e de que as fixtures do lote ao vivo de 2026-12-10 (D93) continuam
-mostrando o caso que o ``.meta.json`` diz.
+do determinismo do redutor e de que as fixtures dos lotes ao vivo de 2026-12-10 (D93) e de
+2026-12-12 (D121) continuam mostrando o caso que o ``.meta.json`` diz.
 """
 
 from __future__ import annotations
@@ -23,6 +23,7 @@ from typing import Any
 
 import pytest
 from reduzir_fixture import (
+    CAMPOS_EXPANSAO,
     CAMPOS_IMAGEM,
     CAMPOS_ITEM,
     CAMPOS_LOCALIZACAO,
@@ -57,6 +58,9 @@ CASOS_AO_VIVO = (
     "teto_de_pagina",
     "fallback_slug_inexistente",
 )
+
+#: Fixtures do lote de 2026-12-12 (nível cidade, D121).
+CASOS_CIDADE = ("cidade_com_expansao", "cidade_sem_expansao")
 
 
 def _paginas(pasta: Path) -> list[Path]:
@@ -143,6 +147,7 @@ def verificar_pagina(caminho: Path) -> list[str]:
         return [*problemas, "payload sem o array ads"]
     for props in todas:
         problemas += _chaves_fora(props, CAMPOS_TOPO, "props")
+        problemas += _chaves_fora(props.get("expansionLoc"), CAMPOS_EXPANSAO, "expansionLoc")
         for item in props["ads"]:
             if not isinstance(item, Mapping):
                 problemas.append("elemento de ads que não é objeto")
@@ -160,6 +165,7 @@ def test_ha_fixtures_para_verificar() -> None:
     nomes = {p.parent.name for p in _paginas(PASTA_FIXTURES)}
     assert {"aluguel_pagina_completa", "venda_pagina_completa", "slot_sem_listid"} <= nomes
     assert set(CASOS_AO_VIVO) <= nomes
+    assert set(CASOS_CIDADE) <= nomes
 
 
 @pytest.mark.parametrize("pagina", _paginas(PASTA_FIXTURES), ids=lambda p: p.parent.name)
@@ -279,6 +285,17 @@ def test_detector_reprova_arquivo_grande(tmp_path: Path) -> None:
 def test_detector_reprova_meta_ausente(tmp_path: Path) -> None:
     pagina = _fixture_minima(tmp_path / "semmeta", [_item_ok()], meta=False)
     assert any("meta.json" in p for p in verificar_pagina(pagina))
+
+
+def test_detector_reprova_expansao_com_texto(tmp_path: Path) -> None:
+    pasta = tmp_path / "expansao"
+    pasta.mkdir()
+    html = montar_html([_item_ok()], total=1, tamanho=50, indice=1, categoria="1001")
+    marca = '\\"expansionLoc\\":{\\"index\\":1,\\"title\\":\\"Expandimos\\"},'
+    html = html.replace('\\"pageType\\"', marca + '\\"pageType\\"', 1)
+    (pasta / "page.html").write_text(html, encoding="utf-8")
+    (pasta / "page.meta.json").write_text("{}", encoding="utf-8")
+    assert any("expansionLoc" in p for p in verificar_pagina(pasta / "page.html"))
 
 
 def test_detector_reprova_slot_com_campo_extra(tmp_path: Path) -> None:
@@ -603,3 +620,30 @@ def test_terrenos_e_comercio_tem_a_categoria_da_pagina_nos_injetados(
     assert {tipos[i] for i in meta["ids_injetados"]} == {"Venda - apartamento padrão"}
     resto = {t for i, t in tipos.items() if i not in meta["ids_injetados"]}
     assert resto == ({"Terrenos"} if categoria == "1100" else {None})
+
+
+# ----------------------------------------------------------------- lote por cidade (D121)
+
+
+@pytest.mark.parametrize("caso", CASOS_CIDADE)
+def test_lote_por_cidade_registra_o_pedido(caso: str) -> None:
+    props, meta = _props_e_meta(caso)
+    assert meta["data_captura"] == "2026-12-12"
+    assert meta["exercita"]
+    caminho = meta["parametros_busca"]["caminho"]
+    assert caminho.startswith("/imoveis/venda/casas/estado-")
+    # D121 item 1: a OLX respeitou a cidade pedida (canônico igual ao pedido)
+    assert props["canonicalUrl"] == "https://www.fixture.invalid" + caminho
+    assert meta["caminho_canonico"] == caminho
+    itens = [a for a in props["ads"] if a.get("listId") is not None]
+    municipios = [a["locationDetails"]["municipality"] for a in itens]
+    indice = meta["indice_expansao"]
+    if indice is None:
+        assert "expansionLoc" not in props
+        assert len(set(municipios)) == 1
+    else:
+        # D121 item 3: antes do índice, só a cidade pedida; dali em diante, outras
+        assert props["expansionLoc"] == {"index": indice}
+        assert len(set(municipios[:indice])) == 1
+        assert municipios[0] not in municipios[indice:]
+    assert meta["itens_da_cidade_pedida"] == (indice if indice is not None else len(itens))

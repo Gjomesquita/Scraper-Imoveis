@@ -103,7 +103,8 @@ def confere_orcamento(
 
     Para cada spec da vertical (as de ``fontes``, por slug; vazio = todas, ativas ou não), monta
     as buscas como a execução (``prepara_buscas``, com ``params_da_busca``) e compara
-    ``requisicoes_previstas`` (buscas x ``pagination.max_pages`` da spec) com
+    ``requisicoes_previstas`` (buscas x ``pagination.max_pages`` da spec; na OLX, uma busca por
+    cidade e tipo com 2 páginas, D121 item 4) com
     ``fetch.rate_limit.max_requests_per_run``. Acima do teto levanta ``ParamsError`` (422 na
     API); assim nenhuma execução agendada nasce condenada a ser parcial. A vertical sem
     ``pasta_specs`` e a spec sem ``search`` não são conferidas.
@@ -120,8 +121,8 @@ def confere_orcamento(
         if previstas > teto:
             raise ParamsError(
                 f"a fonte {spec.source!r} faria {len(buscas)} busca(s) e até {previstas} "
-                f"requisições por execução, acima do teto de {teto} (D120): divida em mais de "
-                "um monitoramento (menos cidades de UFs diferentes ou menos tipos em cada)"
+                f"requisições por execução, acima do teto de {teto} (D120, D121): divida em "
+                "mais de um monitoramento (menos cidades ou menos tipos em cada)"
             )
 
 

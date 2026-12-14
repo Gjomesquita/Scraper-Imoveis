@@ -5,16 +5,17 @@ name: OLX Imóveis
 base_url: https://www.olx.com.br/imoveis   # D37: a plataforma deriva o domínio (espaçamento e disjuntor) daqui
 vertical: imoveis                          # o schema da vertical (campos, tipos, enums) é o arquivo da vertical, não desta spec
 robots_policy: ignore          # D17: decisão consciente do usuário, uso local
-last_verified: 2026-12-10      # verificação ao vivo (docs/fontes/olx-imoveis.md, D87 a D93)
+last_verified: 2026-12-12      # verificação ao vivo (docs/fontes/olx-imoveis.md; 2026-12-10: D87 a D93; 2026-12-12: nível cidade, D121)
 
 # D65/D76: só o que difere dos padrões do engine (que já seguem a D35). Valores do estudo S2,
 # seção 7; conferidos na verificação de 2026-12-10 (docs/fontes/olx-imoveis.md, "Calibração":
 # páginas de 785 KB a 1,03 MB, latência de 496 a 1.100 ms, pelo menos 42 itens por página).
 fetch:
   impersonate: chrome110       # D73; PoC-1 e PoC-3 passaram com ele
-  # D120 item 4: orçamento para uma busca por tipo e UF (duas UFs com os três tipos, 3 páginas
-  # cada = 18). Intervalo de 12 s (+ jitter de 0 a 4 s, o padrão) e 420 s por execução (18
-  # requisições a até 16 s mais a latência passam dos 300 s). max_requests_per_hour segue 90.
+  # D120 item 4, D121 item 4: teto de 18 requisições por execução; com 2 páginas por busca
+  # (uma por tipo e cidade), cabem até 9 combinações de cidade e tipo. Intervalo de 12 s
+  # (+ jitter de 0 a 4 s, o padrão) e 420 s por execução (18 requisições a até 16 s mais a
+  # latência passam dos 300 s). max_requests_per_hour segue 90.
   rate_limit:
     min_delay_s: 12
     max_requests_per_run: 18
@@ -28,20 +29,23 @@ fetch:
 # D78/D79: como os parâmetros de busca (ParamsImoveis da vertical, D77) viram URLs.
 # Marcação do estudo S1 (docs/plano/02-estudo-olx-localizacao-e-categorias.md):
 # [V] verificado nas fixtures/PoCs; [NV] não verificado.
-# Só vão para a URL categoria (finalidade), tipo, UF, faixa de preço e página (D79); quartos,
-# área, vagas, cidade e bairro são filtrados depois da extração pela vertical (D20, D50, D79).
-# D120 item 3: a vertical deriva `uf` (lista das UFs distintas de `cidades`) só para a URL
-# (`params_da_busca`); a busca é uma por tipo e UF.
+# Vão para a URL categoria (finalidade), tipo, UF, cidade, faixa de preço e página (D79,
+# D121); quartos, área, vagas e bairro são filtrados depois da extração pela vertical (D50,
+# D79), e a cidade também, como garantia (D120 item 2, D121 item 1).
+# D121 itens 1 e 2: a vertical deriva `locais` (um objeto {uf, cidade} por cidade de `cidades`,
+# com `cidade` = trecho da URL: sem acento, minúsculas, hífen) só para a URL
+# (`params_da_busca`); a busca é uma por tipo e cidade.
 # Sem ordenação (D79: `sp` x `sf` [NV]). A página servida é conferida pelo `canonicalUrl` (D90,
 # `extract.canonical_key`) e pelo `pageIndex` (D91, `extract.page_index_key`).
 # Exemplo: {"finalidade": "aluguel", "cidades": [{"uf": "SP", "nome": "Santos"}],
 #           "tipos": ["apartamento"], "preco_min_cent": 150000, "preco_max_cent": 400000}
-#   -> https://www.olx.com.br/imoveis/aluguel/apartamentos/estado-sp?ps=1500&pe=4000
+#   -> https://www.olx.com.br/imoveis/aluguel/apartamentos/estado-sp/santos?ps=1500&pe=4000
 search:
   # base_url: a da raiz (https://www.olx.com.br/imoveis).
-  # Caminho /imoveis/{venda|aluguel}[/{apartamentos|casas}]/estado-{uf} [V] (S1 1.3, 2.1, 2.2;
-  # PoC-3 pediu venda geral, venda/apartamentos, venda/casas e aluguel/apartamentos).
-  path: ["{finalidade}", "{tipos}", "estado-{uf}"]
+  # Caminho /imoveis/{venda|aluguel}/{apartamentos|casas}/estado-{uf}/{cidade} [V]
+  # (verificação de 2026-12-12: cidades grandes e pequenas, fora do rodapé); sem tipo,
+  # /imoveis/{venda|aluguel}/estado-{uf}/{cidade} [NV] (D121 item 1).
+  path: ["{finalidade}", "{tipos}", "estado-{uf}", "{cidade}"]
   maps:
     finalidade: { venda: venda, aluguel: aluguel }      # [V] 1001 imoveis/venda, 1002 imoveis/aluguel (S1 2.1)
     # [V] friendlyPath de realestatetype 1020/1040, em venda e aluguel (S1 2.2). Sem tipo, a
@@ -79,17 +83,21 @@ search:
       SE: se
       SP: sp
       TO: to
-  expand: [tipos, uf]          # D80, D120 item 3: uma busca por tipo pedido e UF das cidades
+  expand: [tipos, locais]      # D80, D121 item 1: uma busca por tipo pedido e cidade
+  # D121 item 2: cada elemento de `locais` é um objeto; as chaves dele (uf e cidade, juntas)
+  # vão para os marcadores, sem produto entre UFs e cidades.
+  expand_objects:
+    locais: [uf, cidade]
   # D94: caminho próprio por valor de `tipos`, no lugar de `path`. terreno é sempre venda (D92;
-  # o modelo recusa terreno com aluguel) e a URL dele, /imoveis/terrenos/estado-{uf} [V]
-  # (verificação de 2026-12-10), não tem o segmento da finalidade.
+  # o modelo recusa terreno com aluguel) e a URL dele, /imoveis/terrenos/estado-{uf}/{cidade}
+  # [V] (verificação de 2026-12-12), não tem o segmento da finalidade.
   # Ex.: {"finalidade": "venda", "tipos": ["apartamento", "terreno"],
   #       "cidades": [{"uf": "SP", "nome": "Santos"}, {"uf": "RJ", "nome": "Paraty"}]}
-  #   -> /imoveis/venda/apartamentos/estado-sp, /imoveis/venda/apartamentos/estado-rj,
-  #      /imoveis/terrenos/estado-sp e /imoveis/terrenos/estado-rj
+  #   -> /imoveis/venda/apartamentos/estado-sp/santos, /imoveis/venda/apartamentos/estado-rj/paraty,
+  #      /imoveis/terrenos/estado-sp/santos e /imoveis/terrenos/estado-rj/paraty
   expand_paths:
     tipos:
-      terreno: ["terrenos", "estado-{uf}"]
+      terreno: ["terrenos", "estado-{uf}", "{cidade}"]
   query:
     # [V] ps/pe em reais inteiros (PoC-1 caso C: ps=1500&pe=4000, filters.price={min,max});
     # centavos -> reais arredondando para fora da faixa (D36): o mínimo para baixo, o máximo para cima.
@@ -97,12 +105,14 @@ search:
     pe: { param: preco_max_cent, convert: cents_to_units_ceil }
 
 # D81: a 1ª página vai sem `o`; a página n leva o=n [V] (PoC-1: A sem `o` = pageIndex 1; D com
-# o=2 = pageIndex 2). Teto: max_pages do engine (3, D81) ou --max-pages. O teto de 100 da OLX é
-# [V] (verificação de 2026-12-10: o=101 serviu pageIndex 100 em silêncio); a busca para pelo
-# `extract.page_index_key` (D91).
+# o=2 = pageIndex 2). Teto: 2 páginas por busca (D121 item 4: até 100 anúncios por cidade e
+# tipo) ou --max-pages. O teto de 100 da OLX é [V] (verificação de 2026-12-10: o=101 serviu
+# pageIndex 100 em silêncio); a busca para pelo `extract.page_index_key` (D91) e na página com
+# a marca de expansão da região (`extract.expansion_key`, D121 item 3).
 pagination:
   param: o
   start: 1
+  max_pages: 2
 
 # D82: identidade na run = listId [V] (S1 3.4); repetidos entre páginas são descartados. Na
 # verificação de 2026-12-10, os "repetidos entre páginas" eram os lançamentos injetados (D87).
@@ -128,10 +138,17 @@ extract:
   total_key: totalOfAds
   page_size_key: pageSize
   # D90: caminho de canonicalUrl coerente com o pedido; senão unexpected_redirect (fallback
-  # silencioso: slug de cidade inventado serviu /imoveis/aluguel, o Brasil inteiro).
+  # silencioso: slug de cidade inventado serviu /imoveis/aluguel, o Brasil inteiro). No formato
+  # por cidade, o nome que a OLX não conhece é redirecionado (308) para a categoria no Brasil
+  # inteiro (verificação de 2026-12-12): a busca dessa cidade é descartada e o erro cita a URL
+  # pedida, que traz a cidade (D121 item 6).
   canonical_key: canonicalUrl
   # D91: pageIndex diferente do pedido (o=101 serviu 100) encerra a busca sem aproveitar a página.
   page_index_key: pageIndex
+  # D121 item 3: cidade com poucos anúncios vem completada com cidades próximas, marcada em
+  # expansionLoc (`index` = onde a expansão começa) [V] (verificação de 2026-12-12). A página
+  # com a marca é a última da busca; os itens de outras cidades saem pelo filtro de cidade.
+  expansion_key: expansionLoc
 
 # Nomes dos campos = nomes das colunas de `anuncio`/`oferta` (docs/plano/07-dicionario-de-dados.md,
 # seções 4.4 e 4.5). Campo sem coluna própria (renovado_ha_s, categoria_id) sai daqui com nome próprio

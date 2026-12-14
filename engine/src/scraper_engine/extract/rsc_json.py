@@ -32,6 +32,8 @@ class RscExtraction:
     canonico: str | None = None
     #: Valor de ``page_index_key`` no payload (D91); nulo sem a chave ou sem o valor.
     indice_pagina: int | None = None
+    #: ``expansion_key`` presente no payload com valor não vazio (D121 item 3).
+    expandida: bool = False
 
     @property
     def considerados(self) -> int:
@@ -91,6 +93,19 @@ def _texto(texto: str, chave: str) -> str | None:
     return None
 
 
+def _presente(texto: str, chave: str) -> bool:
+    """Se ``"<chave>":`` aparece com um valor JSON não vazio (nem nulo, falso, ``""``, ``[]``
+    ou ``{}``)."""
+    for m in re.finditer(_padrao_chave(chave, ""), texto):
+        try:
+            valor, _ = _DECODER.raw_decode(texto, m.end())
+        except json.JSONDecodeError:
+            continue
+        if valor is not False and not ausente(valor):
+            return True
+    return False
+
+
 def extract_rsc_json(
     html: str,
     items_key: str,
@@ -101,6 +116,7 @@ def extract_rsc_json(
     exclude: Sequence[ExcludeSpec] = (),
     canonical_key: str | None = None,
     page_index_key: str | None = None,
+    expansion_key: str | None = None,
 ) -> RscExtraction:
     """Extrai o array ``items_key`` do payload RSC da página.
 
@@ -112,6 +128,8 @@ def extract_rsc_json(
     - ``exclude`` (D87): depois do ``require``, o item que casa uma regra sai e é contado
       como ``exclude:<motivo>`` (a primeira regra que casa vence) e em ``excluidos``.
     - ``canonical_key``/``page_index_key`` (D90, D91): lidos do payload, sem conferência aqui.
+    - ``expansion_key`` (D121 item 3): ``expandida`` diz se a chave está no payload com valor
+      não vazio; quem pagina decide o que fazer.
     """
     texto = rsc_text(html)
     brutos = _maior_array(texto, items_key)
@@ -144,4 +162,5 @@ def extract_rsc_json(
         excluidos=excluidos,
         canonico=_texto(texto, canonical_key) if canonical_key else None,
         indice_pagina=_inteiro(texto, page_index_key) if page_index_key else None,
+        expandida=_presente(texto, expansion_key) if expansion_key else False,
     )

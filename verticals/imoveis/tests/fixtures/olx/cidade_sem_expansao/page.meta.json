@@ -1,0 +1,30 @@
+{
+  "versao_redutor": "1.0.0",
+  "caso": "cidade_sem_expansao",
+  "descricao": "Página 1 de casas à venda de uma cidade pequena (SP, totalOfAds 105): 50 itens, todos da cidade pedida, sem expansionLoc.",
+  "sintetico": false,
+  "data_captura": "2026-12-12",
+  "entrada": "live-2026-12-12-cidade/02_sao_bento_casas.html",
+  "entrada_sha256": "8f89c0d94d2e0d303e8aac65d49bb97fc42f87bb355e63693e0590f93eff713c",
+  "categoria_id": "1001",
+  "pagina": 1,
+  "parametros_busca": {
+    "caminho": "/imoveis/venda/casas/estado-sp/sao-bento-do-sapucai",
+    "consulta": {}
+  },
+  "total_de_anuncios": 105,
+  "tamanho_pagina": 50,
+  "itens": 50,
+  "slots": 7,
+  "origem": "página inteira capturada ao vivo (docs/fontes/olx-imoveis.md, seção 'Verificação de 2026-12-12')",
+  "pagina_pedida": 1,
+  "caminho_canonico": "/imoveis/venda/casas/estado-sp/sao-bento-do-sapucai",
+  "exercita": [
+    "D121 item 1: caminho /{finalidade}/{tipo}/estado-{uf}/{cidade} respeitado",
+    "D121 item 3: contraste, sem a marca de expansão a paginação segue",
+    "D90: contraste, canonicalUrl igual ao caminho pedido"
+  ],
+  "indice_expansao": null,
+  "itens_da_cidade_pedida": 50,
+  "ids_injetados": []
+}

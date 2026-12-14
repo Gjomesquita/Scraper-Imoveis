@@ -1,4 +1,4 @@
-"""Modelo de parâmetros de busca da vertical de imóveis (D77, D78, D79).
+"""Modelo de parâmetros de busca da vertical de imóveis (D77, D78, D79, D121).
 
 Valida pelo mesmo caminho do CLI: ``valida_params`` do engine com o modelo registrado.
 """
@@ -12,7 +12,7 @@ import pytest
 import scraper_imoveis
 from scraper_engine import ParamsError, valida_params
 from scraper_imoveis import ParamsImoveis
-from scraper_imoveis.params import params_da_busca
+from scraper_imoveis.params import nome_oficial, params_da_busca, trecho_da_cidade
 
 
 def valida(**params: Any) -> dict[str, Any]:
@@ -155,7 +155,7 @@ def test_cidades_de_varias_ufs_e_o_mesmo_nome_em_ufs_diferentes() -> None:
     cidades = [
         {"uf": "SP", "nome": "Santos"},
         {"uf": "RJ", "nome": "Paraty"},
-        {"uf": "MG", "nome": "Bom Jesus"},
+        {"uf": "RS", "nome": "Bom Jesus"},
         {"uf": "PI", "nome": "Bom Jesus"},
     ]
     assert valida(finalidade="venda", cidades=cidades)["cidades"] == cidades
@@ -175,8 +175,9 @@ def test_par_repetido_e_recusado(repetida: dict[str, str]) -> None:
         valida(finalidade="venda", cidades=[*SANTOS, {"uf": "RJ", "nome": "Paraty"}, repetida])
 
 
-def test_params_da_busca_deriva_as_ufs_distintas_na_ordem() -> None:
-    """D120 item 3: ``uf`` = UFs distintas de ``cidades``, na ordem da primeira aparição."""
+def test_params_da_busca_monta_um_local_por_cidade() -> None:
+    """D121 itens 1 e 2: ``locais`` = um ``{uf, cidade}`` por cidade, na ordem dada, com o
+    trecho da URL; nenhuma UF é juntada (sem produto entre UFs e cidades)."""
     validados = valida(
         finalidade="venda",
         cidades=[
@@ -186,8 +187,96 @@ def test_params_da_busca_deriva_as_ufs_distintas_na_ordem() -> None:
         ],
     )
     copia = json.loads(json.dumps(validados))
-    assert params_da_busca(validados) == {**validados, "uf": ["RJ", "SP"]}
+    assert params_da_busca(validados) == {
+        **validados,
+        "locais": [
+            {"uf": "RJ", "cidade": "paraty"},
+            {"uf": "SP", "cidade": "ubatuba"},
+            {"uf": "RJ", "cidade": "angra-dos-reis"},
+        ],
+    }
     assert validados == copia  # não muda os validados
+
+
+@pytest.mark.parametrize(
+    ("nome", "trecho"),
+    [
+        # acentos
+        ("São Bento do Sapucaí", "sao-bento-do-sapucai"),
+        ("Santo Antônio do Pinhal", "santo-antonio-do-pinhal"),
+        ("Paraisópolis", "paraisopolis"),
+        ("Itaú de Minas", "itau-de-minas"),
+        ("Mogi Guaçu", "mogi-guacu"),
+        # hífen
+        ("Sapucaí-Mirim", "sapucai-mirim"),
+        ("Xique-Xique", "xique-xique"),
+        # apóstrofo vira hífen
+        ("Olho d'Água das Flores", "olho-d-agua-das-flores"),
+        ("Pingo-d'Água", "pingo-d-agua"),
+        ("Conquista D'Oeste", "conquista-d-oeste"),
+        # espaços repetidos e nas pontas, sem hífens repetidos nem nas pontas
+        ("  Santo   Antônio  do Pinhal ", "santo-antonio-do-pinhal"),
+        ("- Embu - Guaçu -", "embu-guacu"),
+        ("São Paulo", "sao-paulo"),
+    ],
+)
+def test_trecho_da_cidade_na_url(nome: str, trecho: str) -> None:
+    """D121 item 1: sem acento, minúsculas, o que não for letra ou dígito vira hífen, sem
+    hífens repetidos nem nas pontas."""
+    assert trecho_da_cidade(nome) == trecho
+
+
+# ---------------------------------------------------------------- tabela do IBGE (D121 item 5)
+
+
+@pytest.mark.parametrize(
+    ("digitado", "oficial"),
+    [
+        (
+            {"uf": "sp", "nome": "sao bento do sapucai"},
+            {"uf": "SP", "nome": "São Bento do Sapucaí"},
+        ),
+        ({"uf": "MG", "nome": " PARAISÓPOLIS "}, {"uf": "MG", "nome": "Paraisópolis"}),
+        ({"uf": "MG", "nome": "sapucaí-mirim"}, {"uf": "MG", "nome": "Sapucaí-Mirim"}),
+        (
+            {"uf": "AL", "nome": "olho d'agua das flores"},
+            {"uf": "AL", "nome": "Olho d'Água das Flores"},
+        ),
+        (
+            {"uf": "SP", "nome": "Santo  Antonio do   Pinhal"},
+            {"uf": "SP", "nome": "Santo Antônio do Pinhal"},
+        ),
+    ],
+)
+def test_cidade_e_gravada_com_o_nome_oficial(
+    digitado: dict[str, str], oficial: dict[str, str]
+) -> None:
+    """D121 item 5: comparação pelo nome normalizado; o nome guardado é o da tabela."""
+    assert valida(finalidade="venda", cidades=[digitado])["cidades"] == [oficial]
+
+
+@pytest.mark.parametrize(
+    ("cidade", "trecho"),
+    [
+        ({"uf": "SP", "nome": "Cidade Inexistente"}, "'Cidade Inexistente' não existe em SP"),
+        # existe, mas em outra UF
+        ({"uf": "SP", "nome": "Paraty"}, "'Paraty' não existe em SP"),
+        ({"uf": "MG", "nome": "Bom Jesus"}, "'Bom Jesus' não existe em MG"),
+        # nome com outra grafia não é corrigido (só acento, caixa e espaços)
+        ({"uf": "MG", "nome": "Sapucai Mirim"}, "'Sapucai Mirim' não existe em MG"),
+    ],
+)
+def test_cidade_fora_da_tabela_e_recusada(cidade: dict[str, str], trecho: str) -> None:
+    """D121 item 5: a mensagem cita a cidade e a UF."""
+    with pytest.raises(ParamsError, match=trecho) as exc:
+        valida(finalidade="venda", cidades=[*SANTOS, cidade])
+    assert "IBGE" in str(exc.value)
+
+
+def test_nome_oficial_compara_pelo_nome_normalizado() -> None:
+    assert nome_oficial("SP", "SAO PAULO") == "São Paulo"
+    assert nome_oficial("RJ", "São Paulo") is None
+    assert nome_oficial("XX", "São Paulo") is None
 
 
 def test_schema_de_cidades_e_lista_de_objetos_com_widget_de_municipio() -> None:

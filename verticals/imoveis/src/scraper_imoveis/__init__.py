@@ -11,7 +11,7 @@ __version__ = "0.1.0"
 
 # Registro lido pelo CLI do engine pelo entry point `scraper_engine.verticais` (D55); o modelo
 # de parâmetros valida `--params` antes de montar as buscas (D77, D78), e `params_da_busca`
-# deriva deles a lista de UFs que vai para a URL (D120 item 3).
+# deriva deles a lista de cidades (UF e trecho da URL) que vai para a URL (D121 itens 1 e 2).
 VERTICAL = VerticalRegistrada(
     vertical_yaml=caminho_vertical(),
     posprocessadores=POSPROCESSADORES,
