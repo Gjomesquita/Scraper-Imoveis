@@ -36,3 +36,5 @@ Todas as rotas exigem autenticação como as demais (D112, D122).
 - O celular só recebe push com o app em HTTPS (contexto seguro); fica para a S11 (D11). No computador, `localhost` serve para testar.
 - Enviar uma notificação real passa pelo serviço de push do navegador (externo); os testes usam canal falso e o teste real depende de autorização do autor.
 - Complementa D35 (S2-10), D115 (item 2) e a fatia 10 do `05`; o `05` (`push_subscription.kind`) fica superado pela migração.
+
+> **Nota (2026-12-14, teste real autorizado):** no Chrome do autor (app compilado em `localhost`, chaves VAPID de teste), a inscrição pelo serviço de push do Google e o envio pela rota `POST /push/teste` funcionaram; a notificação apareceu e o clique abriu o app.
