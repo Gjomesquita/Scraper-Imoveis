@@ -30,7 +30,7 @@ from __future__ import annotations
 
 import asyncio
 import sqlite3
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from datetime import datetime
 from random import Random
 from typing import Any
@@ -65,8 +65,11 @@ from scraper_platform.tempo import agora_utc
 __all__ = [
     "CatalogoDesatualizadoError",
     "ExecucaoError",
+    "FonteForaDaVerticalError",
     "SemFonteAtivaError",
+    "VerticalForaDoCatalogoError",
     "encerrar_verificacoes_orfas",
+    "executar_busca_avulsa_async",
     "executar_monitoramento",
     "executar_monitoramento_async",
     "resultado_da_run",
@@ -237,3 +240,90 @@ def executar_monitoramento(
             store=store,
         )
     )
+
+
+class VerticalForaDoCatalogoError(ExecucaoError, LookupError):
+    """A vertical pedida não está no catálogo (rode ``sincronizar``)."""
+
+
+class FonteForaDaVerticalError(ExecucaoError, LookupError):
+    """Fonte pedida que não existe no catálogo ou é de outra vertical."""
+
+
+async def executar_busca_avulsa_async(
+    conn: sqlite3.Connection,
+    vertical_slug: str,
+    parametros: Mapping[str, Any],
+    *,
+    fontes: Sequence[str] = (),
+    store: HealthStore,
+    fetcher: Fetcher | None = None,
+    fetcher_por_fonte: Mapping[str, Fetcher] | None = None,
+    vertical: VerticalRegistrada | None = None,
+    clock: Callable[[], datetime] | None = None,
+    max_pages: int | None = None,
+    relogio: Relogio | None = None,
+    rng: Random | None = None,
+) -> list[ResultadoFonte]:
+    """Busca avulsa (D111 item 4): roda o motor e devolve os resultados, **sem gravar**
+    ofertas nem verificação. Só o ``store`` (o ``HealthStore`` compartilhado do agendador) grava
+    a saúde e o ``requisicao_log``.
+
+    As fontes são ``fontes`` (slugs) ou, se vazio, todas as da vertical; sempre só as ativas
+    (D101 item 4). Valem as mesmas checagens da execução: ``SemFonteAtivaError`` sem fonte ativa,
+    ``ParamsError`` com parâmetros inválidos e ``CatalogoDesatualizadoError`` com spec ou
+    ``vertical.yaml`` mudados depois da sincronização. As fontes rodam em sequência.
+    """
+    linhas = {
+        r["slug"]: r
+        for r in conn.execute(
+            "SELECT f.slug, f.ativa, f.spec_arquivo, f.spec_hash, vt.schema_hash"
+            " FROM fonte f JOIN vertical vt ON vt.id = f.vertical_id WHERE vt.slug = ?"
+            " ORDER BY f.slug",
+            (vertical_slug,),
+        )
+    }
+    existe = conn.execute("SELECT 1 FROM vertical WHERE slug = ?", (vertical_slug,)).fetchone()
+    if existe is None:
+        raise VerticalForaDoCatalogoError(f"vertical {vertical_slug!r} não está no catálogo")
+    desconhecidas = [s for s in fontes if s not in linhas]
+    if desconhecidas:
+        raise FonteForaDaVerticalError(
+            f"fontes fora da vertical {vertical_slug!r}: {', '.join(desconhecidas)}"
+        )
+    alvo = list(dict.fromkeys(fontes)) or list(linhas)
+    ativas = [s for s in alvo if linhas[s]["ativa"]]
+    if not ativas:
+        raise SemFonteAtivaError(f"vertical {vertical_slug!r}: nenhuma fonte ativa")
+    registro = vertical if vertical is not None else descobrir_vertical(vertical_slug)
+    schema = load_vertical(registro.vertical_yaml)
+    if schema.vertical != vertical_slug:
+        raise ExecucaoError(
+            f"a vertical informada é {schema.vertical!r}, a pedida é {vertical_slug!r}"
+        )
+    params: dict[str, Any] = (
+        valida_params(registro.modelo_params, parametros)
+        if registro.modelo_params is not None
+        else dict(parametros)
+    )
+    if hash_arquivo(registro.vertical_yaml) != linhas[ativas[0]]["schema_hash"]:
+        raise CatalogoDesatualizadoError("vertical.yaml mudou depois da sincronização")
+    pasta = pasta_de_specs(registro)
+    resultados: list[ResultadoFonte] = []
+    for slug in ativas:
+        caminho = pasta / linhas[slug]["spec_arquivo"]
+        if hash_arquivo(caminho) != linhas[slug]["spec_hash"]:
+            raise CatalogoDesatualizadoError(f"spec {caminho.name} mudou depois da sincronização")
+        run = await executar_fonte(
+            load_spec(caminho),
+            params,
+            vertical=registro,
+            fetcher=(fetcher_por_fonte or {}).get(slug, fetcher),
+            clock=clock,
+            max_pages=max_pages,
+            relogio=relogio,
+            rng=rng,
+            store=store,
+        )
+        resultados.append(resultado_da_run(slug, schema.vertical, run))
+    return resultados

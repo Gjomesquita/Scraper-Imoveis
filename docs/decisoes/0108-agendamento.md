@@ -25,3 +25,5 @@ O PRD e o `05` pedem agendamento com APScheduler, mas não fixam gatilho, atraso
 - O APScheduler 4 (API diferente) fica fora até decisão nova.
 - Variáveis do `.env.example` sem uso hoje (`IMOVEIS_FETCH_PROFILE`, `IMOVEIS_SPEC_DIRS`) continuam sem uso.
 - Complementa D38, D98, D104, D105 e D107.
+
+> **Nota (2026-12-12):** o item 5 ganhou a reconciliação logo após cada escrita da API quando o agendador está no mesmo processo (D111 item 2); o `serve` do item 8 virou `servir` (D112 item 11); a regra "sem Pydantic" do item 7 vale para store e config, não para os modelos da API (D112 item 1).

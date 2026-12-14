@@ -86,8 +86,12 @@ def listar_presencas(
     *,
     incluir_excluidos: bool = False,
     limite: int | None = None,
+    deslocamento: int = 0,
 ) -> list[dict[str, Any]]:
-    """Lista do monitoramento com o estado corrente de cada anúncio e as marcas dele."""
+    """Lista do monitoramento com o estado corrente de cada anúncio e as marcas dele.
+
+    Ordem: ``ultima_vez`` decrescente; ``limite`` e ``deslocamento`` paginam (D112 item 6).
+    """
     consulta = """
         SELECT a.id AS anuncio_id, f.slug AS fonte_slug, a.codigo_na_fonte, a.link, a.titulo,
                o.finalidade, o.preco_venda_cent, o.preco_aluguel_cent, o.condominio_cent,
@@ -105,12 +109,37 @@ def listar_presencas(
     """
     if not incluir_excluidos:
         consulta += " AND COALESCE(m.excluido, 0) = 0"
-    consulta += " ORDER BY p.ultima_vez DESC, a.id"
-    args: tuple[Any, ...] = (monitoramento_id,)
-    if limite is not None:
-        consulta += " LIMIT ?"
-        args = (monitoramento_id, limite)
+    consulta += " ORDER BY p.ultima_vez DESC, a.id LIMIT ? OFFSET ?"
+    args = (monitoramento_id, -1 if limite is None else limite, deslocamento)
     return [dict(r) for r in conn.execute(consulta, args)]
+
+
+def listar_verificacoes(
+    conn: sqlite3.Connection,
+    monitoramento_id: int,
+    *,
+    limite: int | None = None,
+    deslocamento: int = 0,
+) -> list[dict[str, Any]]:
+    """Verificações do monitoramento, da mais recente para a mais antiga (D112 item 7).
+
+    ``estatisticas`` é o ``estatisticas_json`` já lido (ou ``None``).
+    """
+    consulta = (
+        "SELECT id, monitoramento_id, origem, status, baseline, iniciada_em, finalizada_em,"
+        " paginas, itens_brutos, itens_validos, itens_filtrados, novos, quedas, reaparecidos,"
+        " estatisticas_json, erro FROM verificacao WHERE monitoramento_id = ?"
+        " ORDER BY id DESC LIMIT ? OFFSET ?"
+    )
+    verificacoes = []
+    args = (monitoramento_id, -1 if limite is None else limite, deslocamento)
+    for r in conn.execute(consulta, args):
+        v = dict(r)
+        texto = v.pop("estatisticas_json")
+        v["estatisticas"] = json.loads(texto) if texto else None
+        v["baseline"] = bool(v["baseline"])
+        verificacoes.append(v)
+    return verificacoes
 
 
 def listar_eventos(

@@ -215,14 +215,21 @@ def obter_monitoramento(conn: sqlite3.Connection, monitoramento_id: int) -> Moni
 
 
 def listar_monitoramentos(
-    conn: sqlite3.Connection, *, estado: str | None = None
+    conn: sqlite3.Connection,
+    *,
+    estado: str | None = None,
+    limite: int | None = None,
+    deslocamento: int = 0,
 ) -> list[Monitoramento]:
+    """Monitoramentos em ordem de ``id``; ``limite`` e ``deslocamento`` paginam (D112 item 6)."""
     consulta = f"SELECT {_COLUNAS} FROM monitoramento m JOIN vertical v ON v.id = m.vertical_id"  # noqa: S608
-    args: tuple[Any, ...] = ()
+    args: list[Any] = []
     if estado is not None:
         consulta += " WHERE m.estado = ?"
-        args = (estado,)
-    return [_de_linha(r) for r in conn.execute(consulta + " ORDER BY m.id", args)]
+        args.append(estado)
+    consulta += " ORDER BY m.id LIMIT ? OFFSET ?"
+    args += [-1 if limite is None else limite, deslocamento]
+    return [_de_linha(r) for r in conn.execute(consulta, args)]
 
 
 _SEM_VALOR: Any = object()
@@ -240,8 +247,15 @@ def atualizar_monitoramento(
     notificar: bool | Any = _SEM_VALOR,
     parametros: Mapping[str, Any] | Any = _SEM_VALOR,
     opcoes: OpcoesMonitoramento | Any = _SEM_VALOR,
+    referencia_cidade: str | None | Any = _SEM_VALOR,
+    referencia_uf: str | None | Any = _SEM_VALOR,
+    fontes: Sequence[str] | Any = _SEM_VALOR,
 ) -> None:
-    """Atualiza só os campos passados. Mudar ``parametros`` não apaga o histórico."""
+    """Atualiza só os campos passados. Mudar ``parametros`` não apaga o histórico.
+
+    ``fontes`` troca as fontes escolhidas (como ``definir_fontes``) na **mesma transação** dos
+    demais campos (D113 item 2): se o ``UPDATE`` falhar num ``CHECK``, as fontes não mudam.
+    """
     if estado is not _SEM_VALOR and estado not in ESTADOS_MONITORAMENTO:
         raise ValueError(f"estado inválido: {estado!r}")
     campos: dict[str, Any] = {}
@@ -259,15 +273,24 @@ def atualizar_monitoramento(
         campos["parametros_json"] = _parametros_json(parametros)
     if opcoes is not _SEM_VALOR:
         campos["opcoes_json"] = opcoes.como_json()
+    if referencia_cidade is not _SEM_VALOR:
+        campos["referencia_cidade"] = referencia_cidade
+    if referencia_uf is not _SEM_VALOR:
+        campos["referencia_uf"] = referencia_uf
     campos["atualizado_em"] = iso_z(agora)
     atribuicoes = ", ".join(f"{c} = ?" for c in campos)  # nomes fixos acima, nunca do usuário
     with transacao(conn):
-        cur = conn.execute(
+        existe = conn.execute(
+            "SELECT 1 FROM monitoramento WHERE id = ?", (monitoramento_id,)
+        ).fetchone()
+        if existe is None:
+            raise LookupError(f"monitoramento {monitoramento_id} não existe")
+        if fontes is not _SEM_VALOR:
+            _grava_fontes(conn, monitoramento_id, fontes)
+        conn.execute(
             f"UPDATE monitoramento SET {atribuicoes} WHERE id = ?",  # noqa: S608
             (*campos.values(), monitoramento_id),
         )
-        if cur.rowcount == 0:
-            raise LookupError(f"monitoramento {monitoramento_id} não existe")
 
 
 def excluir_monitoramento(conn: sqlite3.Connection, monitoramento_id: int) -> bool:
@@ -296,6 +319,22 @@ def fontes_do_monitoramento(conn: sqlite3.Connection, monitoramento_id: int) -> 
         for r in conn.execute(
             "SELECT f.slug FROM fonte f JOIN monitoramento m ON m.vertical_id = f.vertical_id"
             " WHERE m.id = ? AND f.ativa = 1 ORDER BY f.slug",
+            (monitoramento_id,),
+        )
+    ]
+
+
+def fontes_escolhidas(conn: sqlite3.Connection, monitoramento_id: int) -> list[str]:
+    """Slugs das linhas de ``monitoramento_fonte``; vazio = todas as fontes da vertical (I10).
+
+    Diferente de ``fontes_do_monitoramento``, não expande o "todas" nem filtra as inativas:
+    é o que a pessoa escolheu.
+    """
+    return [
+        r["slug"]
+        for r in conn.execute(
+            "SELECT f.slug FROM monitoramento_fonte mf JOIN fonte f ON f.id = mf.fonte_id"
+            " WHERE mf.monitoramento_id = ? ORDER BY f.slug",
             (monitoramento_id,),
         )
     ]
