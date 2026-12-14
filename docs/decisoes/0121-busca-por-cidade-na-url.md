@@ -30,3 +30,5 @@ A busca por UF lê só as 3 primeiras páginas do estado inteiro e quase nunca a
 - Cidade com mais de 100 anúncios do tipo, dentro da faixa de preço, não é lida inteira.
 - Nome cujo trecho a OLX escreve diferente do derivado (apóstrofo, grafia divergente do IBGE) só aparece na execução (item 6); se surgir, uma tabela de exceções é decisão nova.
 - `docs/plano/02` (seções 1.2 a 1.6) descreve o rodapé antigo; vale a verificação de 2026-12-12.
+
+> **Nota (2026-12-13, implementação):** na spec, o item 2 é `search.expand_objects: {parametro: [chaves]}` (na OLX, `expand: [tipos, locais]` com `expand_objects: {locais: [uf, cidade]}`) e o item 3 é `extract.expansion_key` (na OLX, `expansionLoc`; valor nulo ou vazio não marca). A busca que para na marca termina como `completed`, sem aviso próprio. O trecho da cidade é derivado na vertical (`trecho_da_cidade`). A comparação com a tabela do IBGE usa `normalizar_nome` (acento, caixa e espaços); hífen e apóstrofo contam.
