@@ -36,6 +36,7 @@ Registro por fonte previsto no plano de bootstrap (`docs/plano/05-estudo-portar-
 | 2026-12-10 | Verificação ao vivo com o motor (`scraper-engine scrape`), autorizada pelo autor | 9 | Todas HTTP 200, sem bloqueio; espera entre requisições de 7,5 a 10,2 s; ver "Verificação de 2026-12-10" |
 | 2026-12-12 | Nível cidade na URL (script avulso, sem seguir redirecionamento), autorizada pelo autor (até 7) | 6 | 5 HTTP 200 e 1 HTTP 308, sem bloqueio; espera de 12 a 16 s; ver "Verificação de 2026-12-12" |
 | 2026-12-13 | Primeira execução real de um monitoramento (4 cidades de SP e MG, casa e terreno, até R$ 400 mil; busca por cidade da D121), autorizada pelo autor (até 16) | 9 | Todas HTTP 200, sem bloqueio; espera de 12,7 a 16,5 s; 8 de 8 buscas pararam na marca de expansão (uma na página 2); 182 ofertas das 4 cidades, 165 itens de cidades próximas descartados, 47 por tipo conflitante |
+| 2026-12-14 | Primeira execução agendada de dentro do contêiner Docker (D125), mesmo monitoramento, autorizada pelo autor | 9 | Todas HTTP 200, sem bloqueio: a imagem Linux (`curl_cffi`, `chrome110`) passa como o Windows; 178 ofertas na base; fecha a pendência da D10 |
 
 Nenhuma outra requisição foi feita além das listadas. Toda nova rodada precisa de autorização expressa do autor e entra nesta tabela.
 
