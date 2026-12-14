@@ -1044,6 +1044,143 @@
           }
         ]
       }
+    },
+    "/push/chave": {
+      "get": {
+        "tags": [
+          "push"
+        ],
+        "summary": "Chave Push",
+        "description": "Chave VAPID pública, derivada da privada; 503 sem chave configurada.",
+        "operationId": "chave_push_push_chave_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChavePush"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/push/assinaturas": {
+      "post": {
+        "tags": [
+          "push"
+        ],
+        "summary": "Inscrever",
+        "description": "Inscreve o dispositivo; o mesmo ``endpoint`` atualiza as chaves e reativa. Funciona\ntambém sem chave VAPID (a inscrição fica guardada).",
+        "operationId": "inscrever_push_assinaturas_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InscricaoEntrada"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "push"
+        ],
+        "summary": "Desinscrever",
+        "description": "Desativa a inscrição; ``endpoint`` desconhecido também responde 204.",
+        "operationId": "desinscrever_push_assinaturas_delete",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DesinscricaoEntrada"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/push/teste": {
+      "post": {
+        "tags": [
+          "push"
+        ],
+        "summary": "Testar Push",
+        "description": "Envia uma notificação de teste a todas as inscrições ativas; 503 sem chave.",
+        "operationId": "testar_push_push_teste_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TestePush"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
     }
   },
   "components": {
@@ -1132,6 +1269,53 @@
           "itens"
         ],
         "title": "BuscaSaida"
+      },
+      "ChavePush": {
+        "properties": {
+          "chave_publica": {
+            "type": "string",
+            "title": "Chave Publica"
+          }
+        },
+        "type": "object",
+        "required": [
+          "chave_publica"
+        ],
+        "title": "ChavePush"
+      },
+      "ChavesInscricao": {
+        "properties": {
+          "p256dh": {
+            "type": "string",
+            "minLength": 1,
+            "title": "P256Dh"
+          },
+          "auth": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Auth"
+          }
+        },
+        "type": "object",
+        "required": [
+          "p256dh",
+          "auth"
+        ],
+        "title": "ChavesInscricao"
+      },
+      "DesinscricaoEntrada": {
+        "properties": {
+          "endpoint": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Endpoint"
+          }
+        },
+        "type": "object",
+        "required": [
+          "endpoint"
+        ],
+        "title": "DesinscricaoEntrada"
       },
       "EventoSaida": {
         "properties": {
@@ -1450,6 +1634,37 @@
         ],
         "title": "HistoricoSaida",
         "description": "Um estado da oferta (``historico_ofertas``) e o que mudou em relação ao anterior."
+      },
+      "InscricaoEntrada": {
+        "properties": {
+          "endpoint": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "^https://",
+            "title": "Endpoint"
+          },
+          "keys": {
+            "$ref": "#/components/schemas/ChavesInscricao"
+          },
+          "user_agent": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "User Agent"
+          }
+        },
+        "type": "object",
+        "required": [
+          "endpoint",
+          "keys"
+        ],
+        "title": "InscricaoEntrada",
+        "description": "``PushSubscription.toJSON()`` mais o ``user_agent`` (contrato da D124). Chaves a mais\n(como o ``expirationTime`` do navegador) são ignoradas."
       },
       "MonitoramentoAlteracao": {
         "properties": {
@@ -2107,6 +2322,24 @@
         ],
         "title": "SumidoSaida",
         "description": "Um anúncio sumido (D98): ausente em ``ausencias`` verificações completas."
+      },
+      "TestePush": {
+        "properties": {
+          "enviadas": {
+            "type": "integer",
+            "title": "Enviadas"
+          },
+          "falhas": {
+            "type": "integer",
+            "title": "Falhas"
+          }
+        },
+        "type": "object",
+        "required": [
+          "enviadas",
+          "falhas"
+        ],
+        "title": "TestePush"
       },
       "ValidationError": {
         "properties": {

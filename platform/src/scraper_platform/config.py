@@ -2,8 +2,9 @@
 
 Variáveis usadas: ``IMOVEIS_DB_PATH``, ``IMOVEIS_SCHEDULER_ENABLED`` e, desde a S8 (D11, D112),
 ``IMOVEIS_API_TOKEN``, ``IMOVEIS_CORS_ORIGINS``, ``IMOVEIS_HOST`` e ``IMOVEIS_PORT``, e desde a
-D122, ``IMOVEIS_AUTH``.
-``IMOVEIS_TZ`` não é usada (D108 item 1). As do Web Push e do motor (``IMOVEIS_FETCH_PROFILE``,
+D122, ``IMOVEIS_AUTH``; desde a S10 (D124 item 7), as do Web Push: ``IMOVEIS_VAPID_PRIVATE_KEY`` e
+``IMOVEIS_VAPID_SUBJECT``.
+``IMOVEIS_TZ`` não é usada (D108 item 1). As do motor (``IMOVEIS_FETCH_PROFILE``,
 ``IMOVEIS_SPEC_DIRS``...) ficam para quando houver uso. O arquivo ``.env`` não é lido aqui: as
 variáveis vêm do ambiente do processo (D110 item 5, D112 item 1).
 """
@@ -99,6 +100,10 @@ class Config:
     port: int = PORTA_PADRAO
     #: ``token`` exige ``Authorization: Bearer``; ``desligada`` só aceita esta máquina (D122).
     autenticacao: Autenticacao = AUTENTICACAO_PADRAO
+    #: Chave VAPID privada (D124 item 7); vazia = push desligado. Fora do ``repr``.
+    vapid_private_key: str = field(default="", repr=False)
+    #: Assunto (``sub``) do VAPID: ``mailto:...`` ou ``https://...``.
+    vapid_subject: str = ""
 
     @classmethod
     def do_ambiente(cls, ambiente: Mapping[str, str] | None = None) -> Config:
@@ -115,6 +120,8 @@ class Config:
             host=(env.get("IMOVEIS_HOST") or "").strip() or HOST_PADRAO,
             port=_porta(env.get("IMOVEIS_PORT")),
             autenticacao=_autenticacao(env.get("IMOVEIS_AUTH")),
+            vapid_private_key=(env.get("IMOVEIS_VAPID_PRIVATE_KEY") or "").strip(),
+            vapid_subject=(env.get("IMOVEIS_VAPID_SUBJECT") or "").strip(),
         )
 
 

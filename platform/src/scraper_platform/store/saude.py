@@ -17,6 +17,11 @@ domínio também são da memória: valem dentro de um laço de eventos (D107). O
 ``MemoriaHealthStore``: a D106 não o lista entre as colunas do banco e ``requisicao_log`` não
 guarda o domínio.
 
+Aviso de fonte bloqueada (D124 item 4, D35 S2-10): com ``ao_abrir_disjuntor``, o store o chama
+com o slug da fonte quando o disjuntor passa de fechado (ou de linha nenhuma) para aberto,
+depois de gravar. Volta de meio aberto para aberto (a sonda falhou) não chama de novo: é o
+mesmo bloqueio. Erro na chamada fica no log e nunca chega ao motor.
+
 Instantes: epoch UTC em ``float`` no motor; no banco, texto UTC com ``Z`` arredondado **para
 cima** ao segundo (D106 item 2). Cada leitura de estado relê o banco (a fonte da verdade); cada
 ``salva_*`` grava na hora, numa instrução só (atômica sem transação explícita).
@@ -26,6 +31,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import re
 import sqlite3
 import time
@@ -41,6 +47,8 @@ from scraper_engine import (
 )
 
 from scraper_platform.tempo import epoch_de_iso, iso_z_teto
+
+log = logging.getLogger("scraper_platform.saude")
 
 #: Valor de ``estado_saude`` nas estatísticas da run com este store (D106 item 5).
 ESTADO_SAUDE_SQLITE = "sqlite"
@@ -80,14 +88,22 @@ class SqliteHealthStore:
     """``HealthStore`` da plataforma (D106). Uma instância por processo agendador (D107).
 
     ``agora`` dá o instante (epoch UTC) gravado em ``atualizado_em``; os testes o injetam.
-    A conexão deve ser usada só pelo laço que roda o motor (D107 item 1).
+    ``ao_abrir_disjuntor`` recebe o slug da fonte na transição de fechado para aberto (D124
+    item 4). A conexão deve ser usada só pelo laço que roda o motor (D107 item 1).
     """
 
     estado_saude = ESTADO_SAUDE_SQLITE
 
-    def __init__(self, conn: sqlite3.Connection, *, agora: Callable[[], float] | None = None):
+    def __init__(
+        self,
+        conn: sqlite3.Connection,
+        *,
+        agora: Callable[[], float] | None = None,
+        ao_abrir_disjuntor: Callable[[str], None] | None = None,
+    ):
         self.conn = conn
         self._agora = agora if agora is not None else time.time
+        self._ao_abrir = ao_abrir_disjuntor
         self._pisos: dict[str, float | None] = {}
         self._sondando: dict[str, bool] = {}
         self._travas: dict[str, asyncio.Lock] = {}
@@ -127,6 +143,13 @@ class SqliteHealthStore:
         aberto_ate = iso_z_teto(estado.aberto_ate) if estado.aberto_ate is not None else None
         if estado.estado == "aberto" and aberto_ate is None:  # o CHECK da tabela
             raise ValueError("disjuntor aberto sem aberto_ate")
+        fonte_id = self._fonte_id(fonte)
+        abriu = False
+        if estado.estado == "aberto" and self._ao_abrir is not None:
+            anterior = self.conn.execute(
+                "SELECT estado FROM fonte_saude WHERE fonte_id = ?", (fonte_id,)
+            ).fetchone()
+            abriu = anterior is None or anterior["estado"] == "fechado"
         self.conn.execute(
             "INSERT INTO fonte_saude (fonte_id, estado, falhas_json, aberturas, aberto_ate,"
             " atualizado_em) VALUES (?, ?, ?, ?, ?, ?)"
@@ -134,7 +157,7 @@ class SqliteHealthStore:
             " falhas_json = excluded.falhas_json, aberturas = excluded.aberturas,"
             " aberto_ate = excluded.aberto_ate, atualizado_em = excluded.atualizado_em",
             (
-                self._fonte_id(fonte),
+                fonte_id,
                 estado.estado,
                 json.dumps(dict(estado.falhas), sort_keys=True),
                 max(0, int(estado.aberturas)),
@@ -142,6 +165,11 @@ class SqliteHealthStore:
                 iso_z_teto(self._agora()),
             ),
         )
+        if abriu and self._ao_abrir is not None:
+            try:
+                self._ao_abrir(fonte)
+            except Exception:  # o aviso nunca derruba a execução (D124 item 8)
+                log.exception("aviso de disjuntor aberto da fonte %s falhou", fonte)
 
     # ------------------------------------------------------------ espaçamento (por domínio)
 

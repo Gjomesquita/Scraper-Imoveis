@@ -1,10 +1,10 @@
 """Rotas da API (S8): saúde, verticais, monitoramentos, ofertas, marcas, sumidos, eventos,
-verificações e busca avulsa.
+verificações e busca avulsa; desde a S10, as de push (contrato da D124).
 
 Códigos comuns: 401 sem token (middleware, D112 item 2), 404 recurso inexistente, 422 entrada
 inválida (modelo, parâmetros da vertical ou ``CHECK`` do banco, D112 item 8; parâmetros que
 passam do orçamento por execução da fonte, D120 item 5), 503 quando a rota precisa do agendador
-e ele não está ligado neste processo (D111 itens 3 e 4).
+e ele não está ligado neste processo (D111 itens 3 e 4) ou do push e não há chave VAPID (D124).
 
 Toda rota que cria, altera ou apaga monitoramento chama ``Agendador.reconciliar`` logo depois
 da escrita quando o agendador está neste processo (D111 item 2).
@@ -28,12 +28,15 @@ from scraper_platform.api.modelos import (
     BuscaEntrada,
     BuscaFonte,
     BuscaSaida,
+    ChavePush,
+    DesinscricaoEntrada,
     EventoSaida,
     EventosVistos,
     ExclusaoEntrada,
     ExecucaoAceita,
     FavoritoEntrada,
     HistoricoSaida,
+    InscricaoEntrada,
     MonitoramentoAlteracao,
     MonitoramentoEntrada,
     MonitoramentoSaida,
@@ -41,6 +44,7 @@ from scraper_platform.api.modelos import (
     OpcoesSaida,
     Saude,
     SumidoSaida,
+    TestePush,
     VerificacaoSaida,
     VerticalSaida,
 )
@@ -50,12 +54,14 @@ from scraper_platform.executor import (
     SemFonteAtivaError,
     confere_orcamento,
 )
+from scraper_platform.notificacoes import Notificador
 from scraper_platform.store import (
     Monitoramento,
     NovoMonitoramento,
     OpcoesMonitoramento,
     atualizar_monitoramento,
     criar_monitoramento,
+    desativar_assinatura,
     excluir_monitoramento,
     fontes_do_monitoramento,
     fontes_escolhidas,
@@ -70,6 +76,7 @@ from scraper_platform.store import (
     marcar_exclusao,
     marcar_favorito,
     obter_monitoramento,
+    salvar_assinatura,
 )
 
 #: Teto de ``limite`` nas listas (D112 item 6).
@@ -88,6 +95,7 @@ aberto = APIRouter(tags=["saúde"])
 verticais = APIRouter(prefix="/verticais", tags=["verticais"], dependencies=_bearer)
 monitoramentos = APIRouter(prefix="/monitoramentos", tags=["monitoramentos"], dependencies=_bearer)
 busca = APIRouter(prefix="/busca", tags=["busca"], dependencies=_bearer)
+push = APIRouter(prefix="/push", tags=["push"], dependencies=_bearer)
 
 
 # ---------------------------------------------------------------- saúde
@@ -494,3 +502,51 @@ async def buscar(entrada: BuscaEntrada, rec: Rec) -> BuscaSaida:
         ],
         itens=[dict(i) for r in resultados for i in r.itens],
     )
+
+
+# ---------------------------------------------------------------- push (D124)
+
+
+def _push_ligado(rec: Recursos) -> Notificador:
+    """O notificador com canal; 503 sem chave VAPID configurada (D124 item 7)."""
+    if rec.notificador is None or not rec.notificador.ligado:
+        raise HTTPException(503, "push desligado: IMOVEIS_VAPID_PRIVATE_KEY não configurada")
+    return rec.notificador
+
+
+@push.get("/chave")
+async def chave_push(rec: Rec) -> ChavePush:
+    """Chave VAPID pública, derivada da privada; 503 sem chave configurada."""
+    chave = _push_ligado(rec).chave_publica
+    if chave is None:  # canal sem chave pública conhecida (só em testes)
+        raise HTTPException(503, "push desligado: chave pública indisponível")
+    return ChavePush(chave_publica=chave)
+
+
+@push.post("/assinaturas", status_code=201)
+async def inscrever(entrada: InscricaoEntrada, rec: Rec) -> Response:
+    """Inscreve o dispositivo; o mesmo ``endpoint`` atualiza as chaves e reativa. Funciona
+    também sem chave VAPID (a inscrição fica guardada)."""
+    salvar_assinatura(
+        rec.conn,
+        entrada.endpoint,
+        entrada.keys.p256dh,
+        entrada.keys.auth,
+        entrada.user_agent,
+        agora=rec.agora(),
+    )
+    return Response(status_code=201)
+
+
+@push.delete("/assinaturas", status_code=204)
+async def desinscrever(entrada: DesinscricaoEntrada, rec: Rec) -> Response:
+    """Desativa a inscrição; ``endpoint`` desconhecido também responde 204."""
+    desativar_assinatura(rec.conn, entrada.endpoint)
+    return Response(status_code=204)
+
+
+@push.post("/teste")
+async def testar_push(rec: Rec) -> TestePush:
+    """Envia uma notificação de teste a todas as inscrições ativas; 503 sem chave."""
+    r = await _push_ligado(rec).enviar_teste()
+    return TestePush(enviadas=r.enviadas, falhas=r.falhas)

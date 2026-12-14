@@ -4,8 +4,9 @@ Nada é criado na importação: a conexão, o agendador e as rotas nascem em ``c
 ``lifespan`` (issue 26 do ``05``). Dois modos:
 
 - **``servir``** (``recursos`` omitido): o ``lifespan`` abre o banco de ``config.db_path``,
-  recusa banco fora da última migração e, com ``scheduler_enabled``, hospeda o ``Agendador`` no
-  mesmo laço de eventos (D111 item 1);
+  recusa banco fora da última migração, monta o ``Notificador`` (D124; sem chave VAPID, push
+  desligado) e, com ``scheduler_enabled``, hospeda o ``Agendador`` no mesmo laço de eventos
+  (D111 item 1), com o aviso de disjuntor aberto ligado ao ``HealthStore``;
 - **testes** (``recursos`` dado): usa a conexão e o agendador (ou nenhum) injetados.
 
 Todas as rotas são ``async def`` e rodam no laço do processo: a conexão SQLite e o
@@ -49,6 +50,7 @@ from scraper_platform.api import rotas
 from scraper_platform.api.recursos import Recursos
 from scraper_platform.config import Config, confere_autenticacao
 from scraper_platform.db import abrir
+from scraper_platform.notificacoes import Notificador
 from scraper_platform.store import SqliteHealthStore
 
 log = logging.getLogger("scraper_platform.api")
@@ -133,20 +135,27 @@ async def _recursos_do_processo(config: Config) -> AsyncIterator[Recursos]:
     conn = abrir(config.db_path)
     try:
         confere_banco_migrado(conn)
+        notificador = Notificador.da_config(conn, config)
         if not config.scheduler_enabled:
             log.info("API no ar sem agendador (IMOVEIS_SCHEDULER_ENABLED=false)")
-            yield Recursos(conn)
+            yield Recursos(conn, notificador=notificador)
             return
         escalonador = criar_escalonador()
-        agendador = Agendador(conn, escalonador, store=SqliteHealthStore(conn))
+        agendador = Agendador(
+            conn,
+            escalonador,
+            store=SqliteHealthStore(conn, ao_abrir_disjuntor=notificador.fonte_bloqueada),
+            notificador=notificador,
+        )
         r = agendador.iniciar()
         escalonador.start()
         log.info("API no ar com o agendador: %d monitoramento(s) agendado(s)", len(r.criados))
         try:
-            yield Recursos(conn, agendador)
+            yield Recursos(conn, agendador, notificador=notificador)
         finally:
             await agendador.encerrar_manuais()
             escalonador.shutdown(wait=False)
+            await notificador.aguardar()
     finally:
         conn.close()
 
@@ -201,6 +210,7 @@ def create_app(config: Config, *, recursos: Recursos | None = None) -> FastAPI:
     app.include_router(rotas.verticais)
     app.include_router(rotas.monitoramentos)
     app.include_router(rotas.busca)
+    app.include_router(rotas.push)
 
     # A ordem importa: o último adicionado é o mais externo. O CORS por fora responde ao
     # preflight (que não leva token) e põe os cabeçalhos também nos 401.

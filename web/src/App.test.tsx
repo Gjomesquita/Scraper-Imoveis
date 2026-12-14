@@ -27,6 +27,7 @@ const saude = (autenticacao: 'token' | 'desligada') =>
 afterEach(() => {
   vi.unstubAllGlobals();
   localStorage.clear();
+  window.history.replaceState(null, '', '/');
 });
 
 describe('App', () => {
@@ -135,6 +136,65 @@ describe('App', () => {
           .filter((c) => c.url.startsWith(API) && !c.url.endsWith('/health'))
           .every((c) => comToken(c, 'salvo')),
       ).toBe(true);
+    });
+  });
+
+  describe('link das notificações: /?monitoramento={id} (D124)', () => {
+    const MON = { id: 7, titulo: 'Casas no interior', estado: 'ativo' };
+    const respostas = (c: Chamada) => {
+      if (c.url === `${API}/monitoramentos/7`) return json(MON);
+      if (c.url.startsWith(`${API}/monitoramentos/7/ofertas?`)) return json([]);
+      if (c.url.startsWith(`${API}/monitoramentos/99`)) {
+        return json({ detail: 'monitoramento não encontrado' }, 404);
+      }
+      return json([]);
+    };
+
+    it('abre as ofertas do monitoramento do link e tira o parâmetro da URL', async () => {
+      window.history.replaceState(null, '', '/?monitoramento=7&outro=1');
+      localStorage.setItem(CHAVE_TOKEN, 'salvo');
+      const { chamadas } = stubApi(respostas);
+      renderizar(<App />);
+      expect(
+        await screen.findByRole('heading', { level: 2, name: 'Casas no interior' }),
+      ).toBeInTheDocument();
+      await waitFor(() =>
+        expect(chamadas.some((c) => c.url.startsWith(`${API}/monitoramentos/7/ofertas?`))).toBe(
+          true,
+        ),
+      );
+      expect(window.location.search).toBe('?outro=1');
+      // "Voltar" leva à lista de monitoramentos, como nas ofertas abertas pela lista.
+      fireEvent.click(screen.getByRole('button', { name: 'Voltar' }));
+      expect(await screen.findByRole('heading', { name: 'Monitoramentos' })).toBeInTheDocument();
+    });
+
+    it('sem token, o link espera o TokenGate e abre depois de entrar', async () => {
+      window.history.replaceState(null, '', '/?monitoramento=7');
+      const { chamadas } = stubApi(respostas);
+      renderizar(<App />);
+      fireEvent.change(await screen.findByLabelText(/Token/), { target: { value: 'tok' } });
+      expect(window.location.search).toBe('?monitoramento=7');
+      fireEvent.click(screen.getByRole('button', { name: 'Entrar' }));
+      expect(
+        await screen.findByRole('heading', { level: 2, name: 'Casas no interior' }),
+      ).toBeInTheDocument();
+      expect(chamadas.some((c) => c.url === `${API}/monitoramentos/7`)).toBe(true);
+      expect(window.location.search).toBe('');
+    });
+
+    it('monitoramento inexistente: avisa, fica na lista e tira o parâmetro', async () => {
+      window.history.replaceState(null, '', '/?monitoramento=99');
+      localStorage.setItem(CHAVE_TOKEN, 'salvo');
+      stubApi(respostas);
+      renderizar(<App />);
+      expect(
+        await screen.findByText(
+          'Não foi possível abrir o monitoramento 99 do link: monitoramento não encontrado',
+        ),
+      ).toBeInTheDocument();
+      expect(screen.getByRole('heading', { name: 'Monitoramentos' })).toBeInTheDocument();
+      expect(window.location.search).toBe('');
     });
   });
 });

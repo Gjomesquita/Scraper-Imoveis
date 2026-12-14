@@ -1,0 +1,20 @@
+# Textos das notificações push da vertical de imóveis (D124 item 6). Quem lê é a plataforma
+# (`scraper_platform.notificacoes`); o motor não usa este arquivo. Marcadores entre chaves:
+# {monitoramento} (título do monitoramento), {n} (quantidade), {anuncio} (título do anúncio),
+# {preco}, {de} e {para} (valores em reais; preço nulo vira `preco.ausente`).
+# Uma notificação por execução junta as novidades e as quedas de preço do monitoramento.
+titulo: "{monitoramento}"
+novos:
+  um: "1 imóvel novo"
+  varios: "{n} imóveis novos"
+quedas:
+  um: "1 queda de preço"
+  varios: "{n} quedas de preço"
+juncao: " e "
+# Com um só evento no lote, o corpo descreve o anúncio.
+um_novo: "Imóvel novo: {anuncio}, {preco}"
+uma_queda: "Preço caiu: {anuncio}, de {de} para {para}"
+preco:
+  # Colunas da oferta atual (D19): o aluguel, ou o preço de venda; vale a primeira não nula.
+  campos: [preco_aluguel_cent, preco_venda_cent]
+  ausente: "preço não informado"

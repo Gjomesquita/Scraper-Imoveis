@@ -125,3 +125,4 @@ As quatro que o plano de bootstrap exige antes do código, todas já decididas:
 | D121 | [A busca na OLX é por cidade, na URL](0121-busca-por-cidade-na-url.md) | Decidido |
 | D122 | [Autenticação opcional na API local](0122-autenticacao-opcional-local.md) | Decidido |
 | D123 | [Filtros de cidade e tipo na lista de ofertas](0123-filtros-de-cidade-e-tipo-nas-ofertas.md) | Decidido |
+| D124 | [Notificações push (S10)](0124-notificacoes-push.md) | Decidido |

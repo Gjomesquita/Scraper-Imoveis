@@ -251,3 +251,34 @@ class BuscaSaida(BaseModel):
     fontes: list[BuscaFonte]
     #: Itens da vertical (D51, D52), na ordem das fontes.
     itens: list[dict[str, Any]]
+
+
+# ---------------------------------------------------------------- push (D124)
+
+
+class ChavePush(BaseModel):
+    #: Chave VAPID pública, base64url (``applicationServerKey`` do navegador).
+    chave_publica: str
+
+
+class ChavesInscricao(BaseModel):
+    p256dh: str = Field(min_length=1)
+    auth: str = Field(min_length=1)
+
+
+class InscricaoEntrada(BaseModel):
+    """``PushSubscription.toJSON()`` mais o ``user_agent`` (contrato da D124). Chaves a mais
+    (como o ``expirationTime`` do navegador) são ignoradas."""
+
+    endpoint: str = Field(min_length=1, pattern=r"^https://")
+    keys: ChavesInscricao
+    user_agent: str | None = None
+
+
+class DesinscricaoEntrada(BaseModel):
+    endpoint: str = Field(min_length=1)
+
+
+class TestePush(BaseModel):
+    enviadas: int
+    falhas: int

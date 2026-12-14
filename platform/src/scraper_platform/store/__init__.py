@@ -35,6 +35,13 @@ from scraper_platform.store.monitoramentos import (
     listar_monitoramentos,
     obter_monitoramento,
 )
+from scraper_platform.store.push import (
+    AssinaturaPush,
+    desativar_assinatura,
+    listar_assinaturas,
+    registrar_envio,
+    salvar_assinatura,
+)
 from scraper_platform.store.retencao import (
     ResultadoRetencao,
     aplicar_retencao,
@@ -56,6 +63,7 @@ __all__ = [
     "ESTADO_SAUDE_SQLITE",
     "SqliteHealthStore",
     "normaliza_host",
+    "AssinaturaPush",
     "CatalogoSincronizado",
     "FonteCatalogo",
     "Monitoramento",
@@ -72,6 +80,7 @@ __all__ = [
     "criar_monitoramento",
     "definir_fonte_ativa",
     "definir_fontes",
+    "desativar_assinatura",
     "encerrar_verificacoes_orfas",
     "excluir_monitoramento",
     "falhar_verificacao",
@@ -80,6 +89,7 @@ __all__ = [
     "fontes_escolhidas",
     "historico_ofertas",
     "iniciar_verificacao",
+    "listar_assinaturas",
     "listar_eventos",
     "listar_eventos_para_notificar",
     "listar_monitoramentos",
@@ -92,9 +102,11 @@ __all__ = [
     "marcar_favorito",
     "marcar_notificados",
     "obter_monitoramento",
+    "registrar_envio",
     "registrar_verificacao",
     "reter_anuncios",
     "reter_eventos_vistos",
     "reter_requisicao_log",
+    "salvar_assinatura",
     "sincronizar_catalogo",
 ]
