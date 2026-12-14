@@ -193,6 +193,29 @@ describe('MonitoramentoForm', () => {
     expect(corpoDoPost(chamadas)).not.toHaveProperty('parametros.uf');
   });
 
+  it('cidade removida pela lista não vai no envio (D121 item 7)', async () => {
+    const { fetch, chamadas } = api();
+    const aoSalvar = montar(fetch);
+    fireEvent.click(await screen.findByRole('radio', { name: 'Compra' }));
+    fireEvent.change(entrada('Título'), { target: { value: 'Casas' } });
+    escolher('UF', 'SP');
+    escolher('Cidades', 'Campinas');
+    escolher('UF', 'MG');
+    escolher('Cidades', 'Extrema');
+
+    const lista = screen.getByRole('list', { name: 'Cidades escolhidas' });
+    fireEvent.click(within(lista).getByRole('button', { name: 'Remover Campinas/SP' }));
+    expect(within(lista).getAllByRole('listitem').map((li) => li.textContent)).toEqual([
+      'Extrema/MG',
+    ]);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Criar monitoramento' }));
+    await waitFor(() => expect(aoSalvar).toHaveBeenCalled());
+    expect(corpoDoPost(chamadas)).toMatchObject({
+      parametros: { finalidade: 'venda', cidades: [{ uf: 'MG', nome: 'Extrema' }] },
+    });
+  });
+
   it('mostra o detail do 422 do servidor', async () => {
     const { fetch } = api(() =>
       json({ detail: [{ loc: ['body', 'titulo'], msg: 'muito longo', type: 'x' }] }, 422),

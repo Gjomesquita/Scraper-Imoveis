@@ -40,6 +40,15 @@ function escolher(rotulo: string, opcao: string) {
   fireEvent.blur(campo);
 }
 
+/** Textos das linhas da lista de cidades escolhidas (D121 item 7); vazio se não há lista. */
+function escolhidas(): (string | null)[] {
+  const lista = screen.queryByRole('list', { name: 'Cidades escolhidas' });
+  if (!lista) return [];
+  return within(lista)
+    .getAllByRole('listitem')
+    .map((li) => li.textContent);
+}
+
 /** Guarda os valores como o MonitoramentoForm faz e expõe o último para o teste. */
 function montar(iniciais: Valores = {}) {
   const saida: { valores: Valores } = { valores: {} };
@@ -184,8 +193,7 @@ describe('SchemaForm com o schema de imóveis', () => {
       { uf: 'SP', nome: 'Campinas' },
       { uf: 'MG', nome: 'Extrema' },
     ]);
-    expect(screen.getByText('Campinas/SP')).toBeInTheDocument();
-    expect(screen.getByText('Extrema/MG')).toBeInTheDocument();
+    expect(escolhidas()).toEqual(['Campinas/SP', 'Extrema/MG']);
     expect(paraParametros(SCHEMA_IMOVEIS, saida.valores)).toEqual({
       finalidade: 'venda',
       cidades: [
@@ -222,8 +230,7 @@ describe('SchemaForm com o schema de imóveis', () => {
       { uf: 'PI', nome: 'Bom Jesus' },
       { uf: 'RS', nome: 'Bom Jesus' },
     ]);
-    expect(screen.getByText('Bom Jesus/PI')).toBeInTheDocument();
-    expect(screen.getByText('Bom Jesus/RS')).toBeInTheDocument();
+    expect(escolhidas()).toEqual(['Bom Jesus/PI', 'Bom Jesus/RS']);
   });
 
   it('cidades: digitar filtra e Enter escolhe a primeira cidade filtrada (D117)', () => {
@@ -236,6 +243,64 @@ describe('SchemaForm com o schema de imóveis', () => {
 
     fireEvent.keyDown(cidades, { key: 'Enter', code: 'Enter' });
     expect(saida.valores.cidades).toEqual([{ uf: 'SP', nome: 'Campinas' }]);
+    expect(escolhidas()).toEqual(['Campinas/SP']);
+    // A busca é limpa e o campo fica pronto para a próxima.
+    expect(entrada('Cidades')).toHaveValue('');
+
+    fireEvent.change(entrada('Cidades'), { target: { value: 'san' } });
+    fireEvent.keyDown(entrada('Cidades'), { key: 'Enter', code: 'Enter' });
+    expect(escolhidas()).toEqual(['Campinas/SP', 'Santos/SP']);
+  });
+
+  it('cidades escolhidas ficam numa lista abaixo do campo, uma por linha com a UF (D121 item 7)', () => {
+    montar();
+    expect(screen.queryByRole('list', { name: 'Cidades escolhidas' })).not.toBeInTheDocument();
+
+    escolher('UF', 'SP');
+    escolher('Cidades', 'São Paulo');
+    escolher('UF', 'MG');
+    escolher('Cidades', 'Extrema');
+
+    const lista = screen.getByRole('list', { name: 'Cidades escolhidas' });
+    expect(escolhidas()).toEqual(['São Paulo/SP', 'Extrema/MG']);
+    // Abaixo do campo, e nada dentro dele: o input só guarda a busca.
+    const campo = entrada('Cidades');
+    expect(campo.compareDocumentPosition(lista) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(campo).toHaveValue('');
+    expect(campo.parentElement).not.toHaveTextContent('São Paulo/SP');
+    // Cada linha tem o seu botão de remover, rotulado com a cidade.
+    for (const item of within(lista).getAllByRole('listitem')) {
+      const rotulo = item.textContent ?? '';
+      expect(within(item).getByRole('button', { name: `Remover ${rotulo}` })).toBeInTheDocument();
+    }
+  });
+
+  it('cidades: remover pela lista tira só aquela e ela volta às opções (D121 item 7)', () => {
+    const saida = montar();
+    escolher('UF', 'SP');
+    escolher('Cidades', 'Campinas');
+    escolher('Cidades', 'Santos');
+    escolher('UF', 'MG');
+    escolher('Cidades', 'Extrema');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Remover Campinas/SP' }));
+    expect(saida.valores.cidades).toEqual([
+      { uf: 'SP', nome: 'Santos' },
+      { uf: 'MG', nome: 'Extrema' },
+    ]);
+    expect(escolhidas()).toEqual(['Santos/SP', 'Extrema/MG']);
+    // Remover não mexe na UF auxiliar.
+    expect(entrada('UF')).toHaveValue('MG');
+
+    escolher('UF', 'SP');
+    fireEvent.click(entrada('Cidades'));
+    expect(opcoesDe(entrada('Cidades'))).toEqual(['São Paulo', 'Campinas']);
+    fireEvent.blur(entrada('Cidades'));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Remover Santos/SP' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Remover Extrema/MG' }));
+    expect(saida.valores.cidades).toEqual([]);
+    expect(screen.queryByRole('list', { name: 'Cidades escolhidas' })).not.toBeInTheDocument();
   });
 
   it('cidades salvas aparecem com a UF e a UF auxiliar começa na da primeira', () => {
@@ -245,8 +310,7 @@ describe('SchemaForm com o schema de imóveis', () => {
         { uf: 'SP', nome: 'Campinas' },
       ],
     });
-    expect(screen.getByText('Extrema/MG')).toBeInTheDocument();
-    expect(screen.getByText('Campinas/SP')).toBeInTheDocument();
+    expect(escolhidas()).toEqual(['Extrema/MG', 'Campinas/SP']);
     expect(entrada('UF')).toHaveValue('MG');
   });
 
