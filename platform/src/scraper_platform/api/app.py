@@ -23,6 +23,10 @@ Com ``IMOVEIS_AUTH=desligada`` (D122), o lugar do token fica com ``SoDestaMaquin
 ``Host`` desta máquina na porta configurada (barra a troca de DNS) e, quando há ``Origin``, só
 as origens do CORS (barra pedidos disparados por outros sites); pedido sem ``Origin`` passa.
 Esse filtro vale também para o ``/health``.
+
+Com ``config.web_dir`` (``IMOVEIS_WEB_DIR``, D125 item 1), a API serve também o front compilado
+em ``/``, depois das rotas; os arquivos do front ficam abertos, sem token (``api/front.py``).
+Sem a variável, nenhum arquivo é servido.
 """
 
 from __future__ import annotations
@@ -47,8 +51,9 @@ from scraper_platform.agendador import (
     criar_escalonador,
 )
 from scraper_platform.api import rotas
+from scraper_platform.api.front import FrontEstatico, caminhos_do_front
 from scraper_platform.api.recursos import Recursos
-from scraper_platform.config import Config, confere_autenticacao
+from scraper_platform.config import Config, confere_autenticacao, confere_web
 from scraper_platform.db import abrir
 from scraper_platform.notificacoes import Notificador
 from scraper_platform.store import SqliteHealthStore
@@ -163,6 +168,7 @@ async def _recursos_do_processo(config: Config) -> AsyncIterator[Recursos]:
 def create_app(config: Config, *, recursos: Recursos | None = None) -> FastAPI:
     """Monta a aplicação. ``recursos`` omitido: o ``lifespan`` abre banco e agendador."""
     confere_autenticacao(config)
+    confere_web(config)
     if config.autenticacao == "desligada":
         log.warning(
             "IMOVEIS_AUTH=desligada: API sem token; só aceita pedidos desta máquina "
@@ -211,11 +217,16 @@ def create_app(config: Config, *, recursos: Recursos | None = None) -> FastAPI:
     app.include_router(rotas.monitoramentos)
     app.include_router(rotas.busca)
     app.include_router(rotas.push)
+    abertos = CAMINHOS_ABERTOS
+    if config.web_dir is not None:
+        # D125 item 1: depois das rotas, para a API casar primeiro; arquivos do front abertos.
+        app.mount("/", FrontEstatico(config.web_dir), name="web")
+        abertos = abertos | caminhos_do_front(config.web_dir)
 
     # A ordem importa: o último adicionado é o mais externo. O CORS por fora responde ao
     # preflight (que não leva token) e põe os cabeçalhos também nos 401.
     if config.autenticacao == "token":
-        app.add_middleware(ExigeToken, token=config.api_token, abertos=CAMINHOS_ABERTOS)
+        app.add_middleware(ExigeToken, token=config.api_token, abertos=abertos)
     else:
         app.add_middleware(
             SoDestaMaquina,

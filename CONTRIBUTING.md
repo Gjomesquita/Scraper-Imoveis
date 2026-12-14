@@ -60,6 +60,15 @@ computador, `localhost` serve.
 
 Um só processo com o agendador ligado por banco (D107, D111): ou `servir` com `IMOVEIS_SCHEDULER_ENABLED=true`, ou `agendador`, nunca os dois.
 
+Front pela API (D125 item 1): com `IMOVEIS_WEB_DIR` apontando para a saída do `npm run build`
+(`web/dist`), o `servir` serve também o front na mesma origem, com os arquivos abertos e as
+rotas da API com token; sem a variável, nenhum arquivo é servido.
+
+## Imagem Docker
+
+O `Dockerfile` e o `docker-compose.yml` da raiz montam o produto numa imagem só (D125); o uso
+está no `README.md`. Para conferir o build: `docker compose build`.
+
 ## Regra de dependência entre pacotes
 
 ```

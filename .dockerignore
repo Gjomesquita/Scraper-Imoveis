@@ -1,0 +1,21 @@
+# Lista do que entra no contexto do build (o resto fica de fora, inclusive .env e data/).
+*
+!pyproject.toml
+!uv.lock
+!.python-version
+!LICENSE
+!NOTICE
+!engine/
+!platform/
+!verticals/
+!web/
+!docker/
+
+# Dentro das pastas incluídas
+**/tests/
+**/__pycache__/
+**/*.py[cod]
+**/node_modules/
+web/dist/
+**/.env
+**/.env.*

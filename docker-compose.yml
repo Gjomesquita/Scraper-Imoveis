@@ -1,0 +1,27 @@
+# Um serviço só (D125): a API, o agendador e o front, na mesma origem.
+# Instalação, atualização e cópia de segurança: README.md.
+#
+# O docker compose lê o .env desta pasta para preencher as variáveis abaixo; a plataforma não
+# lê o .env (D110 item 5). Só estas variáveis entram no contêiner: host, porta interna, banco,
+# pasta do front e agendador vêm fixos da imagem.
+name: scraper-searcher
+
+services:
+  app:
+    build: .
+    restart: unless-stopped
+    ports:
+      # Só esta máquina (D11, D125 item 4); o número vem de IMOVEIS_PORT (padrão 8000).
+      - "127.0.0.1:${IMOVEIS_PORT:-8000}:8000"
+    environment:
+      # Obrigatório: a API escuta em 0.0.0.0 dentro do contêiner (D122, D125 item 5).
+      IMOVEIS_API_TOKEN: ${IMOVEIS_API_TOKEN:-}
+      # Web Push (D124); chave vazia = push desligado.
+      IMOVEIS_VAPID_PRIVATE_KEY: ${IMOVEIS_VAPID_PRIVATE_KEY:-}
+      IMOVEIS_VAPID_SUBJECT: ${IMOVEIS_VAPID_SUBJECT:-}
+    volumes:
+      # Volume nomeado, não pasta do Windows: SQLite em WAL (D125 item 6).
+      - dados:/data
+
+volumes:
+  dados:
