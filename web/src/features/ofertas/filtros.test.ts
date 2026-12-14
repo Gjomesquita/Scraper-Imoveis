@@ -1,9 +1,12 @@
 import type { Oferta } from '../../api/servicos';
 import {
   FILTROS_VAZIOS,
+  cidadesDaLista,
+  comUf,
   filtrarOfertas,
   precoDoFiltro,
   precoPrincipal,
+  tiposDaLista,
   ufsDaLista,
 } from './filtros';
 
@@ -86,7 +89,13 @@ describe('filtros da lista de ofertas', () => {
     expect(ids({})).toEqual([1, 2, 3, 4]);
     expect(ids({ uf: 'MG' })).toEqual([3]);
     // D119 item 1: sem filtro de distância.
-    expect(Object.keys(FILTROS_VAZIOS).sort()).toEqual(['precoMaxCent', 'precoMinCent', 'uf']);
+    expect(Object.keys(FILTROS_VAZIOS).sort()).toEqual([
+      'cidade',
+      'precoMaxCent',
+      'precoMinCent',
+      'tipo',
+      'uf',
+    ]);
     expect(ids({ precoMinCent: 250000, precoMaxCent: 400000 })).toEqual([1]);
     expect(ids({ precoMinCent: 1000000 })).toEqual([3]);
   });
@@ -111,5 +120,49 @@ describe('filtros da lista de ofertas', () => {
 
   it('UFs da lista em ordem, sem repetir', () => {
     expect(ufsDaLista(ofertas)).toEqual(['MG', 'SP']);
+  });
+
+  it('por cidade, comparando UF e nome juntos (D123 item 1)', () => {
+    expect(ids({ cidade: 'SP|Campinas' })).toEqual([2]);
+    expect(ids({ cidade: 'MG|Belo Horizonte' })).toEqual([3]);
+    // Mesmo nome em outra UF não passa.
+    expect(ids({ cidade: 'MG|Campinas' })).toEqual([]);
+  });
+
+  it('cidades da lista como "Cidade/UF", em ordem, filtradas pela UF', () => {
+    const lista = [...ofertas, { ...base, anuncio_id: 5, uf: 'GO', cidade: 'Campinas' }];
+    expect(cidadesDaLista(lista, null)).toEqual([
+      { value: 'MG|Belo Horizonte', label: 'Belo Horizonte/MG' },
+      { value: 'GO|Campinas', label: 'Campinas/GO' },
+      { value: 'SP|Campinas', label: 'Campinas/SP' },
+      { value: 'SP|São Paulo', label: 'São Paulo/SP' },
+    ]);
+    expect(cidadesDaLista(lista, 'SP').map((c) => c.label)).toEqual([
+      'Campinas/SP',
+      'São Paulo/SP',
+    ]);
+  });
+
+  it('trocar a UF tira a cidade de outra UF e mantém a da mesma', () => {
+    const f = { ...FILTROS_VAZIOS, cidade: 'SP|Campinas' };
+    expect(comUf(f, 'MG').cidade).toBeNull();
+    expect(comUf(f, 'SP').cidade).toBe('SP|Campinas');
+    expect(comUf(f, null).cidade).toBe('SP|Campinas');
+  });
+
+  it('por tipo de imóvel (D123 item 2)', () => {
+    const lista = [
+      { ...base, anuncio_id: 1, tipo_imovel: 'casa' },
+      { ...base, anuncio_id: 2, tipo_imovel: 'terreno' },
+      { ...base, anuncio_id: 3, tipo_imovel: 'casa' },
+      { ...base, anuncio_id: 4, tipo_imovel: null },
+    ];
+    expect(
+      filtrarOfertas(lista, { ...FILTROS_VAZIOS, tipo: 'casa' }).map((o) => o.anuncio_id),
+    ).toEqual([1, 3]);
+    expect(tiposDaLista(lista)).toEqual([
+      { value: 'casa', label: 'Casa' },
+      { value: 'terreno', label: 'Terreno' },
+    ]);
   });
 });

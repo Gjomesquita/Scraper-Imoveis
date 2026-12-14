@@ -28,7 +28,17 @@ import {
 } from '../../api/servicos';
 import { useSessao } from '../../auth/sessao';
 import { formatarCentavos, formatarDataHora, formatarNumero } from '../../utils/formatters';
-import { FILTROS_VAZIOS, filtrarOfertas, precoPrincipal, ufsDaLista, type Filtros } from './filtros';
+import {
+  FILTROS_VAZIOS,
+  cidadesDaLista,
+  comUf,
+  filtrarOfertas,
+  precoPrincipal,
+  rotuloTipo,
+  tiposDaLista,
+  ufsDaLista,
+  type Filtros,
+} from './filtros';
 
 // Ofertas do monitoramento (D115 item 1): filtros no front (D115 item 9), favorito e exclusão
 // por monitoramento (I9; D113, nota do contrato: o front relê a lista depois de cada marca).
@@ -43,7 +53,6 @@ const MOTIVOS: { valor: MotivoExclusao; rotulo: string; dica: string }[] = [
 
 const reaisParaCent = (v: number | string): number | null =>
   typeof v === 'number' ? Math.round(v * 100) : null;
-const capitalizar = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 interface Props {
   monitoramento: Monitoramento;
@@ -107,9 +116,27 @@ export function OfertasPage({ monitoramento, aoVoltar }: Props) {
             label="UF"
             data={ufsDaLista(ofertas ?? [])}
             value={filtros.uf}
-            onChange={(v) => mudarFiltro('uf', v)}
+            onChange={(v) => setFiltros((f) => comUf(f, v))}
             clearable
             placeholder="Todas"
+          />
+          <Select
+            label="Cidade"
+            data={cidadesDaLista(ofertas ?? [], filtros.uf)}
+            value={filtros.cidade}
+            onChange={(v) => mudarFiltro('cidade', v)}
+            clearable
+            searchable
+            placeholder="Todas"
+            nothingFoundMessage="Nenhuma cidade"
+          />
+          <Select
+            label="Tipo"
+            data={tiposDaLista(ofertas ?? [])}
+            value={filtros.tipo}
+            onChange={(v) => mudarFiltro('tipo', v)}
+            clearable
+            placeholder="Todos"
           />
           <NumberInput
             label="Preço mín."
@@ -183,7 +210,7 @@ interface CartaoProps {
 function CartaoOferta({ oferta: o, aoFavoritar, aoExcluir }: CartaoProps) {
   const finalidade = o.finalidade ? (ROTULO_FINALIDADE[o.finalidade] ?? o.finalidade) : null;
   const atributos = [
-    o.tipo_imovel && capitalizar(o.tipo_imovel),
+    o.tipo_imovel && rotuloTipo(o.tipo_imovel),
     o.area_m2 !== null && `${formatarNumero(o.area_m2)} m²`,
     o.quartos !== null && `${o.quartos} quartos`,
     o.banheiros !== null && `${o.banheiros} banheiros`,

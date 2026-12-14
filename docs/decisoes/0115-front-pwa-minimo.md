@@ -33,3 +33,5 @@ O `05` (fatia 9, issues 29 a 33) pede `TokenGate`, cliente da API, `SchemaForm`,
 
 - Substitui, para a S9, a parte de push da issue 33 e o `uf_multi` da issue 30.
 - Complementa D2, D9, D11, D29, D30, D77, D112, D113 e D114.
+
+> **Nota (2026-12-13, D123):** a lista de ofertas ganhou filtros de cidade e de tipo de imóvel.
